@@ -1,6 +1,6 @@
-import {api} from '../../core/api.js?v=316960387d84';
-import {state,DEMO,currentModel} from '../../core/state.js?v=316960387d84';
-import {T,esc,icon,heading,btn,stat,num,pct} from '../../core/ui.js?v=316960387d84';
+import {api} from '../../core/api.js?v=beb043bb691d';
+import {state,DEMO,currentModel} from '../../core/state.js?v=beb043bb691d';
+import {T,esc,icon,heading,btn,stat,num,pct} from '../../core/ui.js?v=beb043bb691d';
 let latest=null;
 export async function load(){latest=DEMO?null:(await api('studio/auto-label/runs?project='+state.workspace.project.id)).runs[0];}
 export function render(){

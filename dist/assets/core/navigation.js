@@ -1,5 +1,5 @@
-import {T} from './state.js?v=316960387d84';
-import {icon} from './icons.js?v=316960387d84';
+import {T} from './state.js?v=beb043bb691d';
+import {icon} from './icons.js?v=beb043bb691d';
 
 export const nav = [
  ['overview','Tổng quan','Overview','grid'],

@@ -17,7 +17,17 @@ async function click(page,selector){await idle(page);await page.locator(selector
 async function submit(page){await idle(page);await page.locator('[role=dialog] button[type=submit]').click();await idle(page);}
 async function saveLabel(page){await submit(page);await page.locator('[role=dialog]').waitFor({state:'detached'});await idle(page);}
 async function payload(page,value){return page.evaluate(async value=>{const csrf=document.cookie.split('; ').find(s=>s.startsWith('csrftoken='))?.split('=')[1];const r=await fetch('/api/studio/labels',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},body:JSON.stringify(value)});return {status:r.status,body:await r.json()};},value);}
-async function add(page,key,name){await click(page,'[data-action="label-management:add"]');await page.locator('[role=dialog] input[name=name]').fill(name);await page.locator('[role=dialog] input[name=key]').fill(key);await saveLabel(page);}
+async function openAdvanced(page){
+ const details=page.locator('[role=dialog] .label-advanced');
+ if(!(await details.evaluate(el=>el.open)))await details.locator('summary').click();
+}
+async function add(page,key,name){
+ await click(page,'[data-action="label-management:add"]');
+ await page.locator('[role=dialog] input[name=name]').fill(name);
+ await openAdvanced(page);
+ await page.locator('[role=dialog] input[name=key]').fill(key);
+ await saveLabel(page);
+}
 try{
  const page=await pageFor('owner','manual-annotation');
  await click(page,'[data-action="manual-annotation:sentence"][data-label="TOXIC"]');
@@ -32,10 +42,31 @@ try{
  assert.equal(new URL(page.url()).hash,'#label-management');
  assert.match(await page.locator('.page-heading').innerText(),/Dự án quản lý nhãn thật/);
  await reload(page);
+ // The simple form saves a Vietnamese name and a color without editing the internal key.
+ const name='Đề mục mới';
+ const swatch='#7c3aed';
+ for(const key of ['DE_MUC_MOI','DE_MUC_MOI_2']){
+  await click(page,'[data-action="label-management:add"]');
+  await page.locator('[role=dialog] input[name=name]').fill(name);
+  assert.equal(await page.locator('[role=dialog] input[name=key]').isVisible(),false);
+  await click(page,`[role=dialog] [data-action="label-management:pickColor"][data-color="${swatch}"]`);
+  assert.equal(await page.locator('[role=dialog] input[name=color]').inputValue(),swatch);
+  assert.equal(await page.locator('#label-form-preview .label-preview').evaluate(el=>el.style.getPropertyValue('--label-color')),swatch);
+  await saveLabel(page);
+  assert.equal(await row(page,key).count(),1);
+ }
+ await reload(page);
+ const generated=await (await page.request.get(base+`/api/studio/labels?project=${fixture.project}`)).json();
+ for(const key of ['DE_MUC_MOI','DE_MUC_MOI_2']){
+  assert.equal(generated.labels.find(label=>label.key===key).color,swatch);
+  await row(page,key).locator('[data-action="label-management:delete"]').click();await idle(page);
+  await saveLabel(page);
+ }
  await add(page,'FEEDBACK','Chủ đề riêng');
  await row(page,'TOXIC').locator('[data-action="label-management:edit"]').click();await idle(page);
  assert.equal(await page.locator('[role=dialog] input[name=key]').getAttribute('readonly'),'');
  await page.locator('[role=dialog] input[name=name]').fill('Độc hại đã sửa');
+ await openAdvanced(page);
  await page.locator('[role=dialog] textarea[name=description]').fill('Định nghĩa được lưu sau reload');
  await page.locator('[role=dialog] input[name=order]').fill('20');
  await page.locator('[role=dialog] input[name=color]').evaluate(el=>{el.value='#552288';el.dispatchEvent(new Event('input',{bubbles:true}));});
@@ -131,7 +162,7 @@ try{
  assert.equal((await other.request.get(base+`/api/studio/labels?project=${fixture.project}`)).status(),404);
  assert.deepEqual(pageErrors,[]);
  fs.writeFileSync(path.join(folder,'label-management-browser.json'),JSON.stringify({status:'LABEL_MANAGEMENT_BROWSER_OK',synthetic:true,
-  widths:[360,768,1366],flows:['CRUD-and-reload','unused-delete','used-label-disable-reactivate','manual-draft-note-span-preserved',
+  widths:[360,768,1366],flows:['CRUD-and-reload','automatic-Vietnamese-label-key-and-color','unused-delete','used-label-disable-reactivate','manual-draft-note-span-preserved',
   'paired-draft-and-current-labels','stale-AI-not-reinterpreted','revision-conflict-form-preserved','permissions','project-isolation'],pageErrors},null,2));
  console.log('LABEL_MANAGEMENT_BROWSER_OK');
 }catch(error){for(const [index,page] of pages.entries()){await page.screenshot({path:path.join(folder,`label-failure-${index}.png`),fullPage:true}).catch(()=>{});console.error(await page.locator('#toast-root').innerText().catch(()=>''));}console.error(JSON.stringify(pageErrors));throw error;}finally{await browser.close();}

@@ -1685,6 +1685,54 @@ body:not(.is-auth) .section-tabs .btn.active {
   align-items: center;
 }
 
+.color-picker-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.color-swatch-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px rgb(15 23 42 / 14%);
+  padding: 0;
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+
+.color-swatch-btn:hover {
+  transform: scale(1.1);
+}
+
+.color-swatch-btn.active {
+  box-shadow: 0 0 0 2px #0f172a;
+  transform: scale(1.08);
+}
+
+body:not(.is-auth) input[type=color].color-custom-input {
+  width: 36px;
+  height: 32px;
+  min-height: 32px;
+  padding: 2px;
+  border-radius: 8px;
+  cursor: pointer;
+  flex: none;
+}
+
+.label-advanced {
+  margin: 14px 0 6px;
+}
+
+.label-advanced .form-row:last-of-type {
+  margin-bottom: 10px;
+}
+
+.label-advanced textarea {
+  min-height: 64px;
+}
+
 /* ==========================================================================
    Automatic Labelling & Comparison Workspace
    ========================================================================== */

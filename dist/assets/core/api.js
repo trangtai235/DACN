@@ -1,7 +1,7 @@
-import {DEMO,state} from './state.js?v=316960387d84';
-import {download} from './ui.js?v=316960387d84';
+import {DEMO,state} from './state.js?v=beb043bb691d';
+import {download} from './ui.js?v=beb043bb691d';
 export async function api(path,body,options={}){
- if(DEMO){const {demoRequest}=await import('./demo.js?v=316960387d84');return demoRequest(path,body);}
+ if(DEMO){const {demoRequest}=await import('./demo.js?v=beb043bb691d');return demoRequest(path,body);}
  const csrf=document.cookie.split('; ').find(s=>s.startsWith('csrftoken='))?.split('=')[1]||'';
  const opts={method:body?'POST':'GET',credentials:'same-origin',headers:{'X-CSRFToken':csrf}};
  if(body instanceof FormData)opts.body=body;else if(body){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}
@@ -15,7 +15,7 @@ export async function api(path,body,options={}){
 }
 export async function boot(id){state.workspace=await api('bootstrap?compact=1'+(id?'&project='+encodeURIComponent(id):''),null,{timeoutMs:15000});return state.workspace;}
 export async function exportFile(path,name){
- if(DEMO){const {demoRequest}=await import('./demo.js?v=316960387d84');const value=await demoRequest(path);download(value.body,name,value.type);return;}
+ if(DEMO){const {demoRequest}=await import('./demo.js?v=beb043bb691d');const value=await demoRequest(path);download(value.body,name,value.type);return;}
  const response=await fetch('/api/'+path,{credentials:'same-origin'});
  if(!response.ok){let v;try{v=await response.json();}catch{}throw new Error(v?.error||'Không xuất được dữ liệu.');}
  download(await response.blob(),name);

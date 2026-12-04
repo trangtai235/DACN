@@ -1,5 +1,5 @@
-import {esc,icon} from '../../core/ui.js?v=316960387d84';
-import {commentCard} from '../annotation/comment-card.js?v=316960387d84';
+import {esc,icon} from '../../core/ui.js?v=beb043bb691d';
+import {commentCard} from '../annotation/comment-card.js?v=beb043bb691d';
 
 const button=(text,action,extra='',style='')=>`<button type="button" class="btn ${style}" data-action="collaboration:${action}" ${extra}>${text}</button>`;
 const color=l=>/^#[0-9a-f]{6}$/i.test(l?.color||'')?l.color:'#6d85a4';

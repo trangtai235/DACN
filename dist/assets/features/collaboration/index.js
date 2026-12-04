@@ -1,11 +1,11 @@
-import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,scopeDraftKind} from '../../core/annotation-scope.js?v=316960387d84';
-import {state,DEMO} from '../../core/state.js?v=316960387d84';
-import {api,projectQuery,exportFile} from '../../core/api.js?v=316960387d84';
-import {refresh,navigate} from '../../core/events.js?v=316960387d84';
-import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=316960387d84';
-import {esc,heading,btn,select,textarea,field,formEnd,modal,closeModal,toast,empty} from '../../core/ui.js?v=316960387d84';
-import {workspace,suggestion,translationView} from './workspace.js?v=316960387d84';
-import {administration} from './administration.js?v=316960387d84';
+import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,scopeDraftKind} from '../../core/annotation-scope.js?v=beb043bb691d';
+import {state,DEMO} from '../../core/state.js?v=beb043bb691d';
+import {api,projectQuery,exportFile} from '../../core/api.js?v=beb043bb691d';
+import {refresh,navigate} from '../../core/events.js?v=beb043bb691d';
+import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=beb043bb691d';
+import {esc,heading,btn,select,textarea,field,formEnd,modal,closeModal,toast,empty} from '../../core/ui.js?v=beb043bb691d';
+import {workspace,suggestion,translationView} from './workspace.js?v=beb043bb691d';
+import {administration} from './administration.js?v=beb043bb691d';
 
 let data={},rows=[],runId='',current=null,inspection=null,projectId=null,queueFilter='all',scopeId='';
 let labelCatalog={labels:[]},pairDraft=null,restorePairId=null,requestSequence=0,predictionRefreshing=false;
