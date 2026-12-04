@@ -1,104 +1,814 @@
-/* Focused annotation workspace, using AnnotaFlow's shared controls and palette. */
-.comment-translation{margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.comment-translation>small,.comment-translation details small{font-size:11px;color:var(--af-muted);line-height:1.7}
-.comment-translation details{width:100%;padding:14px 16px;border:1px solid var(--af-line);border-radius:10px;background:#f6f9fc}
-.comment-translation summary{cursor:pointer;font-size:13px;color:var(--af-blue);font-weight:600}
-.comment-translation-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.75;margin:10px 0}
-.comment-translation .form-error{flex-basis:100%;margin:0}
-.hitl-disagreement{border-left:3px solid #cb9645;padding-left:12px}
-.annotation-source-scope{max-width:960px;margin:0 auto 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.annotation-source-scope>label{font-size:11px;color:var(--af-muted)}
-.annotation-source-scope>select{flex:1;min-width:140px;max-width:100%;width:auto;font-size:12px;min-height:35px}
-.annotation-source-scope .btn{white-space:nowrap}
-@media(max-width:640px){.annotation-source-scope>label{flex-basis:100%}.annotation-source-scope>select{flex-basis:100%;width:100%}}
-#hitl-progress,.hitl-demo-notice{max-width:960px;margin:0 auto 14px}
-.hitl-progress-rail{display:flex;align-items:center;gap:22px;padding:14px 18px;background:var(--af-surface);border:1px solid var(--af-line);border-radius:var(--af-radius)}
-.hitl-progress-count{display:flex;align-items:baseline;gap:8px;white-space:nowrap;font-size:12px;color:var(--af-muted)}
-.hitl-progress-count>b{font-size:20px;color:var(--af-ink);line-height:1.2}
-.hitl-progress-count>b>span{font-size:14px;font-weight:500;color:var(--af-muted)}
-.hitl-progress-rail progress{flex:1;min-width:32px;max-width:100%;height:5px;border:0;border-radius:10px;overflow:hidden;accent-color:var(--af-blue);background:#e7edf5}
-.hitl-progress-rail progress::-webkit-progress-bar{background:#e7edf5}
-.hitl-progress-rail progress::-webkit-progress-value{background:var(--af-blue);border-radius:10px}
-.hitl-progress-rail progress::-moz-progress-bar{background:var(--af-blue)}
-.hitl-run-options{flex:none;font-size:12px;color:var(--af-blue)}
-.hitl-run-options>summary{cursor:pointer;white-space:nowrap}
-.hitl-run-options[open]{flex:1;min-width:230px}
-.hitl-progress-rail:has(.hitl-run-options[open]){flex-wrap:wrap}
-.hitl-run-controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding-top:12px}
-.hitl-run-controls select{width:auto;max-width:100%}
-.hitl-demo-notice{font-size:11px;color:var(--af-muted)}
-.hitl-annotation .panel-head{padding:15px 22px;min-height:0;border-bottom:1px solid var(--af-line)}
-.hitl-annotation .panel-head>div{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
-.hitl-annotation .panel-head h2{font-size:14px}
-.hitl-position{font-size:11px;color:var(--af-muted)}
-.hitl-annotation .hitl-saved{background:#e8f5f0;color:#16765e}
-.hitl-annotation .annotation-body{padding:22px}
-.hitl-annotation .compact-comment{border:0;border-radius:0;background:transparent;overflow:visible;margin:0 0 20px}
-.compact-comment .yt-comment-main{padding:0;gap:12px;align-items:flex-start}
-.compact-comment .yt-comment-avatar{width:32px;height:32px;font-size:13px}
-.compact-comment .yt-comment-byline{min-height:32px;align-items:center;gap:10px}
-.compact-comment .yt-comment-byline b{font-size:12px;color:var(--af-muted);font-weight:550}
-.compact-comment .yt-comment-byline time{font-size:11px}
-.compact-comment .yt-comment-text{font-size:20px;line-height:1.65;margin:10px 0 16px;color:var(--af-ink);overflow-wrap:anywhere}
-.compact-comment-source{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-left:44px;font-size:11px;color:var(--af-muted)}
-.compact-comment-source>span{display:flex;align-items:center;gap:7px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.compact-comment-source>span svg{flex:none}
-.compact-comment-source>a{flex:none;display:flex;align-items:center;gap:5px;color:var(--af-blue)}
-.hitl-annotation .hitl-suggestions{margin:0 0 22px;padding:11px 14px;background:var(--af-blue-wash);border:0;border-radius:9px}
-.hitl-suggestion-line,.hitl-annotation .hitl-consensus{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:10px 14px}
-.hitl-suggestion-line>svg{flex:none;color:var(--af-blue)}
-.hitl-suggestion-line>span{display:flex;align-items:center;gap:7px;font-size:12px;flex:1;min-width:120px}
-.hitl-annotation .hitl-label-chip{display:inline-flex;align-items:center;gap:7px;color:var(--label-color);font-size:13px;font-weight:650}
-.hitl-model-detail{font-size:11px;margin-top:7px;color:var(--af-muted)}
-.hitl-model-detail>summary{cursor:pointer}
-.hitl-branch-status{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:8px;font-size:11px;color:var(--af-muted)}
-.hitl-annotation .hitl-model-results{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
-.hitl-annotation .hitl-prediction{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;background:var(--af-surface);padding:10px 12px;border:1px solid var(--af-line);border-radius:8px}
-.hitl-prediction>b{font-size:12px}
-.hitl-prediction>small{flex-basis:100%;font-size:11px;overflow-wrap:anywhere}
-.hitl-label-heading{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.hitl-label-heading>label{font-size:13px;font-weight:600}
-.hitl-label-heading>span{font-size:11px;color:var(--af-muted)}
-.hitl-annotation .sentence-options{margin:12px 0 18px;gap:9px}
-.hitl-annotation .schema-option{min-height:45px;max-width:100%;padding:10px 14px;border-radius:9px}
-.hitl-annotation .schema-option b{overflow-wrap:anywhere}
-.hitl-annotation .hitl-tools{padding:10px 0;border:0;border-top:1px solid var(--af-line);border-bottom:1px solid var(--af-line);border-radius:0;background:transparent;margin:0}
-.hitl-tools>summary{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--af-muted);font-size:12px;list-style:none}
-.hitl-tools>summary::after{content:'+';margin-left:auto;font-size:16px;line-height:1}
-.hitl-tools[open]>summary::after{content:'−'}
-.hitl-tools>summary::-webkit-details-marker{display:none}
-.hitl-tool-indicator{font-size:10px;color:var(--af-blue);margin-left:4px}
-.hitl-tools>.annotation-extra{margin-top:14px}
-.hitl-tools .hitl-action-row{flex-wrap:wrap;margin:16px 0}
-.hitl-tools .hitl-action-row>label{font-size:12px}
-.hitl-tools .hitl-action-row>select{min-width:160px}
-.hitl-timing{padding-top:4px;color:var(--af-muted);font-size:12px}
-.hitl-timing>summary{cursor:pointer}
-.hitl-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:16px}
-.hitl-secondary-actions,.hitl-navigation{display:flex;align-items:center;gap:10px}
-.hitl-secondary-actions>span{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--af-muted)}
-.hitl-navigation .btn:last-child{background:var(--af-blue-wash);color:var(--af-blue)}
-.hitl-queue,.hitl-administration{margin-top:14px;margin-bottom:14px}
-@media(max-width:640px){
- .hitl-progress-rail{gap:12px;padding:13px 14px;flex-wrap:wrap}
- .hitl-progress-count{flex:1;font-size:11px}
- .hitl-progress-rail>progress{order:3;flex-basis:100%}
- .hitl-run-options{font-size:11px}
- .hitl-annotation .panel-head{padding:14px 16px}
- .hitl-annotation .panel-head>div{gap:4px 10px}
- .hitl-annotation .annotation-body{padding:16px}
- .compact-comment .yt-comment-text{font-size:18px}
- .compact-comment-source{padding-left:0;flex-wrap:wrap;gap:6px}
- .compact-comment-source>span{white-space:normal;overflow-wrap:anywhere}
- .hitl-annotation .hitl-suggestions{margin-bottom:18px}
- .hitl-suggestion-line{gap:8px}
- .hitl-suggestion-line>span{flex-basis:100%}
- .hitl-suggestion-line .btn{margin-left:auto}
- .hitl-annotation .hitl-model-results{grid-template-columns:1fr}
- .hitl-annotation .schema-option{padding:10px;font-size:12px}
- .hitl-secondary-actions>span{display:none}
- .hitl-footer{gap:8px}
- .hitl-secondary-actions,.hitl-navigation{gap:7px}
- .hitl-annotation .hitl-action-row{align-items:stretch}
- .hitl-tool-indicator{display:none}
+/* Focused HITL & Manual Annotation workspace — crisp contrast, clear AI status, above-the-fold speed. */
+.workspace-focused .page-heading {
+  margin-bottom: 12px;
+}
+
+.annotation-source-scope {
+  max-width: 960px;
+  margin: 0 auto 12px;
+  padding: 8px 14px;
+  background: var(--af-surface);
+  border: 1px solid var(--af-line);
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.annotation-source-scope > label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--af-muted);
+  margin: 0;
+}
+
+.annotation-source-scope > select {
+  flex: 1;
+  min-width: 140px;
+  max-width: 100%;
+  width: auto;
+  font-size: 13px;
+  min-height: 36px;
+}
+
+.annotation-source-scope .btn {
+  white-space: nowrap;
+  min-height: 35px;
+}
+
+@media (max-width: 640px) {
+  .annotation-source-scope > label {
+    flex-basis: 100%;
+  }
+  .annotation-source-scope > select {
+    flex-basis: 100%;
+    width: 100%;
+  }
+}
+
+#hitl-progress,
+.hitl-demo-notice {
+  max-width: 960px;
+  margin: 0 auto 10px;
+}
+
+.hitl-progress-rail {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 16px;
+  background: var(--af-surface);
+  border: 1px solid var(--af-line);
+  border-radius: 12px;
+  box-shadow: var(--af-shadow);
+}
+
+.hitl-progress-count {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--af-muted);
+}
+
+.hitl-progress-count > b {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--af-ink);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.hitl-progress-count > b > span {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--af-muted);
+}
+
+.hitl-progress-rail progress {
+  flex: 1;
+  min-width: 32px;
+  max-width: 100%;
+  height: 7px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  accent-color: var(--af-blue);
+  background: #e2e8f0;
+}
+
+.hitl-progress-rail progress::-webkit-progress-bar {
+  background: #e2e8f0;
+}
+
+.hitl-progress-rail progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #2563eb, #3b82f6);
+  border-radius: 999px;
+}
+
+.hitl-progress-rail progress::-moz-progress-bar {
+  background: var(--af-blue);
+}
+
+.hitl-run-options {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--af-blue);
+}
+
+.hitl-run-options > summary {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hitl-run-options[open] {
+  flex: 1;
+  min-width: 230px;
+}
+
+.hitl-progress-rail:has(.hitl-run-options[open]) {
+  flex-wrap: wrap;
+}
+
+.hitl-run-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.hitl-run-controls select {
+  width: auto;
+  max-width: 100%;
+}
+
+.hitl-demo-notice {
+  font-size: 12px;
+  color: var(--af-muted);
+}
+
+/* Main Annotation Panel */
+.hitl-annotation .panel-head {
+  padding: 12px 20px;
+  min-height: 0;
+  background: var(--af-subtle);
+  border-bottom: 1px solid var(--af-line);
+}
+
+.hitl-annotation .panel-head > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hitl-annotation .panel-head h2 {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.hitl-position {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--af-muted);
+}
+
+.hitl-annotation .hitl-saved {
+  background: var(--af-teal-wash);
+  color: #047857;
+  border-color: var(--af-teal-border);
+}
+
+.hitl-annotation .annotation-body {
+  padding: 18px 20px;
+}
+
+.hitl-annotation .compact-comment {
+  border: 1px solid var(--af-line);
+  border-radius: 12px;
+  background: var(--af-subtle);
+  overflow: visible;
+  padding: 14px 16px;
+  margin: 0 0 14px;
+}
+
+.compact-comment .yt-comment-main {
+  padding: 0;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.compact-comment .yt-comment-avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--af-blue-wash);
+  color: var(--af-blue);
+  border: 1px solid var(--af-blue-border);
+}
+
+.compact-comment .yt-comment-byline {
+  min-height: 28px;
+  align-items: center;
+  gap: 8px;
+}
+
+.compact-comment .yt-comment-byline b {
+  font-size: 13px;
+  color: var(--af-ink-soft);
+  font-weight: 600;
+}
+
+.compact-comment .yt-comment-byline time {
+  font-size: 12px;
+  color: var(--af-muted);
+}
+
+.compact-comment .yt-comment-text {
+  font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.55;
+  margin: 6px 0 10px;
+  color: var(--af-ink);
+  overflow-wrap: anywhere;
+}
+
+.compact-comment-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-left: 46px;
+  font-size: 12px;
+  color: var(--af-muted);
+}
+
+.compact-comment-source > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.compact-comment-source > span svg {
+  flex: none;
+}
+
+.compact-comment-source > a {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--af-blue);
+  font-weight: 600;
+}
+
+.comment-translation {
+  margin-top: 10px;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.comment-translation > small,
+.comment-translation details small {
+  font-size: 12px;
+  color: var(--af-muted);
+  line-height: 1.6;
+}
+
+.comment-translation details {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--af-line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.comment-translation summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--af-blue);
+  font-weight: 600;
+}
+
+.comment-translation-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15.5px;
+  line-height: 1.65;
+  margin: 8px 0;
+  color: var(--af-ink);
+}
+
+.comment-translation .form-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* AI Suggestion Box with Semantic State Tints */
+.hitl-annotation .hitl-suggestions {
+  margin: 0 0 14px;
+  padding: 11px 14px;
+  background: var(--af-blue-wash);
+  border: 1px solid var(--af-blue-border);
+  border-radius: 11px;
+}
+
+.hitl-annotation .hitl-suggestions:has(.hitl-consensus) {
+  background: var(--af-teal-wash);
+  border-color: var(--af-teal-border);
+}
+
+.hitl-annotation .hitl-suggestions:has(.hitl-disagreement) {
+  background: var(--af-amber-wash);
+  border-color: var(--af-amber-border);
+}
+
+.hitl-disagreement {
+  border-left: 3px solid var(--af-amber);
+  padding-left: 10px;
+}
+
+.hitl-suggestion-line,
+.hitl-annotation .hitl-consensus {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.hitl-suggestion-line > svg {
+  flex: none;
+  color: var(--af-blue);
+}
+
+.hitl-consensus > span > svg {
+  color: var(--af-teal);
+}
+
+.hitl-suggestion-line > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--af-ink-soft);
+  flex: 1;
+  min-width: 140px;
+}
+
+.hitl-annotation .hitl-consensus .btn {
+  background: var(--af-teal);
+  border-color: var(--af-teal);
+  color: #ffffff;
+}
+
+.hitl-annotation .hitl-consensus .btn:hover:not(:disabled) {
+  background: #047857;
+  border-color: #047857;
+}
+
+.hitl-annotation .hitl-label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--label-color) 28%, white);
+  color: var(--label-color);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hitl-model-detail {
+  font-size: 12px;
+  margin-top: 8px;
+  color: var(--af-ink-soft);
+}
+
+.hitl-model-detail > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.hitl-branch-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--af-muted);
+}
+
+.hitl-annotation .hitl-model-results {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.hitl-annotation .hitl-prediction {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  background: #ffffff;
+  padding: 10px 12px;
+  border: 1px solid var(--af-line);
+  border-radius: 9px;
+}
+
+.hitl-prediction > b {
+  font-size: 12.5px;
+  color: var(--af-ink);
+}
+
+.hitl-prediction > small {
+  flex-basis: 100%;
+  font-size: 11.5px;
+  color: var(--af-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Tactile Label Picker Buttons */
+.hitl-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.hitl-label-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hitl-label-heading > label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--af-ink);
+  margin: 0;
+}
+
+.hitl-label-heading > span {
+  font-size: 12px;
+  color: var(--af-muted);
+}
+
+.sentence-options {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0 16px;
+}
+
+.hitl-annotation .sentence-options {
+  margin: 10px 0 14px;
+  gap: 10px;
+}
+
+.schema-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 9px 15px;
+  border: 1.5px solid var(--af-line-strong);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--af-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+
+.schema-option:hover:not(:disabled) {
+  border-color: var(--label-color, var(--af-blue));
+  background: color-mix(in srgb, var(--label-color, var(--af-blue)) 7%, white);
+  transform: translateY(-1px);
+}
+
+.schema-option.selected {
+  border-color: var(--label-color, var(--af-blue));
+  background: color-mix(in srgb, var(--label-color, var(--af-blue)) 13%, white);
+  color: var(--af-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--label-color, var(--af-blue)) 18%, transparent);
+}
+
+.schema-option .schema-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--label-color, #64748b);
+  flex: none;
+}
+
+.schema-option b {
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+
+.schema-option kbd {
+  margin-left: 2px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--af-subtle);
+  border: 1px solid var(--af-line-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  color: var(--af-muted);
+}
+
+/* Additional Tools & Footer */
+.hitl-annotation .hitl-tools {
+  padding: 9px 0;
+  border: 0;
+  border-top: 1px solid var(--af-line);
+  border-bottom: 1px solid var(--af-line);
+  border-radius: 0;
+  background: transparent;
+  margin: 0;
+}
+
+.hitl-tools > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--af-ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.hitl-tools > summary::after {
+  content: '+';
+  margin-left: auto;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.hitl-tools[open] > summary::after {
+  content: '−';
+}
+
+.hitl-tools > summary::-webkit-details-marker {
+  display: none;
+}
+
+.hitl-tool-indicator {
+  font-size: 11px;
+  color: var(--af-blue);
+  margin-left: 4px;
+}
+
+.hitl-tools > .annotation-extra {
+  margin-top: 12px;
+}
+
+.hitl-tools .hitl-action-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.hitl-tools .hitl-action-row > label {
+  font-size: 12.5px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.hitl-tools .hitl-action-row > select {
+  width: auto;
+  max-width: 100%;
+  min-width: 160px;
+}
+
+.hitl-timing {
+  padding-top: 4px;
+  color: var(--af-muted);
+  font-size: 12px;
+}
+
+.hitl-timing > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.hitl-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-top: 14px;
+}
+
+.hitl-secondary-actions,
+.hitl-navigation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hitl-secondary-actions > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--af-muted);
+}
+
+.hitl-navigation .btn:last-child {
+  background: var(--af-blue-wash);
+  border-color: var(--af-blue-border);
+  color: var(--af-blue);
+}
+
+/* Queue & Admin Drawers */
+.hitl-queue,
+.hitl-administration {
+  max-width: 960px;
+  margin: 12px auto;
+  background: var(--af-surface);
+  border: 1px solid var(--af-line);
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+
+.hitl-queue-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 0 12px;
+}
+
+.hitl-queue-toolbar > label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--af-ink-soft);
+}
+
+.hitl-queue #human-queue-filter {
+  width: auto;
+  min-width: 200px;
+  max-width: 280px;
+  margin: 0;
+}
+
+.hitl-queue tr[aria-current=true] {
+  background: var(--af-blue-wash);
+}
+
+.hitl-queue td:first-child {
+  max-width: 360px;
+  overflow-wrap: anywhere;
+}
+
+.hitl-administration > .panel {
+  margin-top: 16px;
+}
+
+.hitl-trace {
+  font-size: 12px;
+  margin-top: 10px;
+}
+
+.hitl-trace pre {
+  max-height: 260px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+#hitl-workspace-slot {
+  scroll-margin-top: 20px;
+}
+
+/* Manual Annotation Polish */
+.text-editor {
+  line-height: 2.3;
+  padding: 18px 20px;
+  background: #ffffff;
+  border: 1px solid var(--af-line);
+  border-radius: 10px;
+  margin: 12px 0;
+  color: var(--af-ink);
+  font-size: 17px;
+  min-height: 120px;
+}
+
+.word-token {
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+
+.word-token.picked {
+  background: var(--af-blue-wash);
+  border-color: var(--af-blue);
+  color: var(--af-blue-hover);
+}
+
+@media (max-width: 640px) {
+  .hitl-progress-rail {
+    gap: 10px;
+    padding: 11px 13px;
+    flex-wrap: wrap;
+  }
+  .hitl-progress-count {
+    flex: 1;
+    font-size: 12px;
+  }
+  .hitl-progress-rail > progress {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .hitl-run-options {
+    font-size: 12px;
+  }
+  .hitl-annotation .panel-head {
+    padding: 12px 15px;
+  }
+  .hitl-annotation .panel-head > div {
+    gap: 4px 8px;
+  }
+  .hitl-annotation .annotation-body {
+    padding: 15px;
+  }
+  .hitl-annotation .compact-comment {
+    padding: 12px 14px;
+  }
+  .compact-comment .yt-comment-text {
+    font-size: 17px;
+  }
+  .compact-comment-source {
+    padding-left: 0;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .compact-comment-source > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .hitl-annotation .hitl-suggestions {
+    margin-bottom: 14px;
+  }
+  .hitl-suggestion-line {
+    gap: 8px;
+  }
+  .hitl-suggestion-line > span {
+    flex-basis: 100%;
+  }
+  .hitl-suggestion-line .btn {
+    margin-left: auto;
+  }
+  .hitl-annotation .hitl-model-results {
+    grid-template-columns: 1fr;
+  }
+  .schema-option {
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+  .hitl-secondary-actions > span {
+    display: none;
+  }
+  .hitl-footer {
+    gap: 8px;
+  }
+  .hitl-secondary-actions,
+  .hitl-navigation {
+    gap: 7px;
+  }
+  .hitl-annotation .hitl-action-row {
+    align-items: stretch;
+  }
+  .hitl-tool-indicator {
+    display: none;
+  }
+  .hitl-queue,
+  .hitl-administration {
+    padding: 12px;
+  }
 }

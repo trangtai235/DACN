@@ -1,11 +1,11 @@
-import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,scopeDraftKind} from '../../core/annotation-scope.js?v=1b58965445ba';
-import {state,DEMO} from '../../core/state.js?v=1b58965445ba';
-import {api,projectQuery,exportFile} from '../../core/api.js?v=1b58965445ba';
-import {refresh,navigate} from '../../core/events.js?v=1b58965445ba';
-import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=1b58965445ba';
-import {esc,heading,btn,select,textarea,field,formEnd,modal,closeModal,toast,empty} from '../../core/ui.js?v=1b58965445ba';
-import {workspace,suggestion,translationView} from './workspace.js?v=1b58965445ba';
-import {administration} from './administration.js?v=1b58965445ba';
+import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,scopeDraftKind} from '../../core/annotation-scope.js?v=316960387d84';
+import {state,DEMO} from '../../core/state.js?v=316960387d84';
+import {api,projectQuery,exportFile} from '../../core/api.js?v=316960387d84';
+import {refresh,navigate} from '../../core/events.js?v=316960387d84';
+import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=316960387d84';
+import {esc,heading,btn,select,textarea,field,formEnd,modal,closeModal,toast,empty} from '../../core/ui.js?v=316960387d84';
+import {workspace,suggestion,translationView} from './workspace.js?v=316960387d84';
+import {administration} from './administration.js?v=316960387d84';
 
 let data={},rows=[],runId='',current=null,inspection=null,projectId=null,queueFilter='all',scopeId='';
 let labelCatalog={labels:[]},pairDraft=null,restorePairId=null,requestSequence=0,predictionRefreshing=false;
@@ -38,14 +38,14 @@ async function fetchRows(){
  return result.rows;
 }
 export function render(){
- const title=sourceScopeBar('human-review')+heading('Duyệt nhãn · HITL','Đọc bình luận, kiểm tra gợi ý và bấm nhãn để lưu.',btn(state.workspace.project.can_manage?'Quản lý nhãn':'Xem bộ nhãn','collaboration:manageLabels')+btn('Hướng dẫn','collaboration:guide'));
- if(DEMO)return title+empty('Duyệt hai gợi ý cần backend','Mở backend để dùng dữ liệu, dự đoán và lịch sử duyệt thật.','<a class="btn" href="#manual-annotation">Gán nhãn thủ công</a>');
- if(data.blind)return title+`<div id="hitl-workspace-slot">${empty('Tiếp tục mẫu đang làm','Hoàn tất lượt độc lập đang mở trước khi nhận mẫu khác.')}${(data.blind_pairs||[]).map(id=>btn('Mở mẫu đang làm','collaboration:open','primary','',`data-id="${id}"`)).join('')}</div>`;
- return title+`<div id="hitl-progress">${progressMarkup()}</div>`+
+ const title=heading('Duyệt nhãn · HITL','Đọc bình luận, kiểm tra gợi ý và bấm nhãn để lưu.',btn(state.workspace.project.can_manage?'Quản lý nhãn':'Xem bộ nhãn','collaboration:manageLabels')+btn('Hướng dẫn','collaboration:guide'))+sourceScopeBar('human-review');
+ if(DEMO)return `<div class="workspace-focused">${title}${empty('Duyệt hai gợi ý cần backend','Mở backend để dùng dữ liệu, dự đoán và lịch sử duyệt thật.','<a class="btn" href="#manual-annotation">Gán nhãn thủ công</a>')}</div>`;
+ if(data.blind)return `<div class="workspace-focused">${title}<div id="hitl-workspace-slot">${empty('Tiếp tục mẫu đang làm','Hoàn tất lượt độc lập đang mở trước khi nhận mẫu khác.')}${(data.blind_pairs||[]).map(id=>btn('Mở mẫu đang làm','collaboration:open','primary','',`data-id="${id}"`)).join('')}</div></div>`;
+ return `<div class="workspace-focused">${title}<div id="hitl-progress">${progressMarkup()}</div>`+
  (state.workspace.project.is_demo?'<p class="hitl-demo-notice">Dữ liệu minh họa · Không phải kết quả thực nghiệm.</p>':'')+
  `<div id="hitl-workspace-slot">${current&&pairDraft?workspace(current,pairDraft,labelCatalog.labels,state.workspace.preferences,workspacePosition()):empty(rows.length?'Đang mở bình luận…':'Chưa có lượt hỗ trợ gán nhãn','Tạo lượt hỗ trợ hoặc mở Gán nhãn thủ công để bắt đầu mà chưa cần model/API.','<a class="btn" href="#manual-annotation">Gán nhãn thủ công</a>')}</div>`+
  `<details class="annotation-extra hitl-queue"><summary>Hàng đợi người duyệt · ${rows.length} bình luận</summary><div id="hitl-queue-body">${humanQueue()}</div></details>`+
- `<details class="annotation-extra hitl-administration"><summary>Cấu hình, phản hồi và báo cáo</summary>${administration(data,runId)}</details>`;
+ `<details class="annotation-extra hitl-administration"><summary>Cấu hình, phản hồi và báo cáo</summary>${administration(data,runId)}</details></div>`;
 }
 function workspacePosition(){return {index:rows.findIndex(r=>r.id===current?.id)+1,total:rows.length,can_manage:state.workspace.project.can_manage};}
 function progressMarkup(){
@@ -55,7 +55,7 @@ function progressMarkup(){
 }
 function humanQueue(){
  const filtered=rows.filter(r=>queueFilter==='all'||(queueFilter==='mine'?r.mine?.status==='confirmed':r.review_state===queueFilter));
- return `<label for="human-queue-filter">Lọc hàng đợi</label><select id="human-queue-filter">${[['all','Tất cả'],['awaiting_review','Chờ người duyệt'],['awaiting_adjudication','Cần phân xử'],['mine','Tôi đã xác nhận']].map(([v,n])=>`<option value="${v}" ${v===queueFilter?'selected':''}>${n}</option>`).join('')}</select><div class="table-wrap"><table><thead><tr><th>Bình luận</th><th>Gợi ý máy</th><th>Người duyệt</th><th>Thao tác</th></tr></thead><tbody>${filtered.map(r=>`<tr ${current?.id===r.id?'aria-current="true"':''}><td>${esc(r.text)}</td><td>${esc(names[r.state]||r.state)}</td><td><b>${esc(reviewStatus[r.review_state])}</b><p>${esc(humanStatus[r.mine?.status]||'Bạn chưa quyết định')}</p>${r.feedback_approved?'<small>Đã duyệt dùng làm phản hồi</small>':''}</td><td>${btn('Duyệt / sửa nhãn','collaboration:open','sm','',`data-id="${r.id}"`)}${state.workspace.project.can_manage?btn('Xem nhãn người & duyệt phản hồi','collaboration:inspect','sm','',`data-id="${r.id}"`):''}${r.escalated&&r.can_adjudicate?btn('Phân xử','collaboration:gold','sm','',`data-id="${r.id}"`):''}</td></tr>`).join('')||'<tr><td colspan="4">Không có mẫu trong bộ lọc này.</td></tr>'}</tbody></table></div>`;
+ return `<div class="hitl-queue-toolbar"><label for="human-queue-filter">Lọc hàng đợi</label><select id="human-queue-filter">${[['all','Tất cả'],['awaiting_review','Chờ người duyệt'],['awaiting_adjudication','Cần phân xử'],['mine','Tôi đã xác nhận']].map(([v,n])=>`<option value="${v}" ${v===queueFilter?'selected':''}>${n}</option>`).join('')}</select></div><div class="table-wrap"><table><thead><tr><th>Bình luận</th><th>Gợi ý máy</th><th>Người duyệt</th><th>Thao tác</th></tr></thead><tbody>${filtered.map(r=>`<tr ${current?.id===r.id?'aria-current="true"':''}><td>${esc(r.text)}</td><td>${esc(names[r.state]||r.state)}</td><td><b>${esc(reviewStatus[r.review_state])}</b><p>${esc(humanStatus[r.mine?.status]||'Bạn chưa quyết định')}</p>${r.feedback_approved?'<small>Đã duyệt dùng làm phản hồi</small>':''}</td><td><div class="table-actions">${btn('Duyệt / sửa nhãn','collaboration:open','sm','',`data-id="${r.id}"`)}${state.workspace.project.can_manage?btn('Xem nhãn người & duyệt phản hồi','collaboration:inspect','sm','',`data-id="${r.id}"`):''}${r.escalated&&r.can_adjudicate?btn('Phân xử','collaboration:gold','sm','',`data-id="${r.id}"`):''}</div></td></tr>`).join('')||'<tr><td colspan="4">Không có mẫu trong bộ lọc này.</td></tr>'}</tbody></table></div>`;
 }
 function humanDecisions(c,approval=true){return c.decisions.map(d=>`<article class="review-run"><b>${esc(d.user_name||'Người gán #'+d.user_id)}</b><p>${esc(humanStatus[d.status]||d.status)} · ${esc((d.schema_snapshot?.labels||c.schema.labels).find(l=>l.key===d.label)?.name||d.label||'Chưa có nhãn cuối')}</p><p>${esc(d.note||'')}</p>${approval&&d.status==='confirmed'?d.approved?'<small>Đã duyệt làm phản hồi</small>':btn('Duyệt phản hồi này','collaboration:approve','sm','',`data-id="${d.id}"`):''}</article>`).join('')||'<p>Chưa có quyết định của con người.</p>';}
 export async function afterRender(){const id=data.blind?(data.blind_pairs.includes(restorePairId)?restorePairId:data.blind_pairs[0]):restorePairId||current?.id||rows.find(r=>r.review_state==='awaiting_review'&&r.state!=='stale'&&!['confirmed','skipped','needs_context','undecidable'].includes(r.mine?.status))?.id||rows[0]?.id;restorePairId=null;if(id)await openPair(id,false);}

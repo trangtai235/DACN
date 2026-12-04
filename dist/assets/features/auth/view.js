@@ -1,4 +1,4 @@
-import {icon} from '../../core/icons.js?v=1b58965445ba';
+import {icon} from '../../core/icons.js?v=316960387d84';
 
 export const authText = {
  vi: {
@@ -64,14 +64,66 @@ export function authMarkup({view='login', lang='vi', demo=false}) {
   fields = field('auth-username','username',t.user,t.userHint,'text','username') + field('auth-password','password',t.password,t.passwordHint,'password','current-password') + `<div class="auth-options"><label class="auth-remember"><input type="checkbox" name="remember" ${demo?'disabled':''}><span>${t.remember}</span></label>${!demo?`<a href="#forgot">${t.forgot}</a>`:''}</div>`;
  }
  const action = recovery ? t.continue : register ? t.register : t.login;
+ const cardTitle = (recovery ? (view === 'forgot' ? t.forgotTitle : t.resetTitle) : register ? t.registerTitle : t.loginTitle).replace(/\n/g, '<br>');
+ const storyTitle = t.storyTitle.replace(/\n/g, '<br>');
  return `<main class="auth-screen ${register?'auth-register':''}">
-  <header class="auth-topbar"><a class="auth-wordmark" href="#login">${icon('layers',24)}<span>AnnotaFlow</span></a><div class="auth-languages" role="group" aria-label="${lang==='en'?'Language':'Ngôn ngữ'}">${['vi','en'].map(code=>`<button type="button" class="${lang===code?'active':''}" data-action="authLanguage" data-lang="${code}" aria-label="${code==='vi'?'Tiếng Việt':'English'}" aria-pressed="${lang===code}">${code.toUpperCase()}</button>`).join('')}</div></header>
-  <section class="auth-form-area" aria-labelledby="auth-title"><div class="auth-card">
-   <header class="auth-card-head"><h1 id="auth-title">${recovery?(view==='forgot'?t.forgot:t.newPassword):register?t.register:t.login}</h1><p class="auth-intro">${recovery?intro:lang==='en'?'Manage and annotate your data.':'Quản lý và gán nhãn dữ liệu của bạn.'}</p></header>
-   ${demo?`<div class="auth-demo-notice">${t.demoNote}</div>`:''}
-   <form id="${recovery?'recovery':register?'register':'login'}-form" ${recovery?`data-view="${view}"`:''}>${fields}<div id="form-error" aria-live="polite" aria-atomic="true"></div><button class="auth-submit" type="submit" ${demo?'disabled':''}>${action}</button></form>
-   ${recovery?`<a class="auth-back" href="#login">${t.back}</a>`:`<footer class="auth-card-footer">${register?t.hasAccount:t.noAccount} <a href="#${register?'login':'register'}">${register?t.login:t.register}</a></footer>`}
-   ${demo?`<div class="auth-demo"><button type="button" class="auth-demo-button" data-action="enterDemo">${t.demoButton}</button></div>`:''}
-  </div><footer class="auth-page-footer">AnnotaFlow · ${lang==='en'?'Data annotation':'Gán nhãn dữ liệu'}</footer></section>
+  <div class="auth-layout">
+   <aside class="auth-showcase" aria-hidden="true">
+    <div class="auth-showcase-brand">
+     <span class="brand-mark">a</span>
+     <div>
+      <div class="auth-brand-name">AnnotaFlow<span class="blue">.</span></div>
+      <div class="auth-brand-tag">ANNOTATION STUDIO</div>
+     </div>
+    </div>
+    <div class="auth-showcase-body">
+     <div class="auth-eyebrow light"><span class="eyebrow-dot"></span><span>${t.storyEyebrow}</span></div>
+     <h2 class="auth-story-title">${storyTitle}</h2>
+     <p class="auth-story-copy">${t.storyCopy}</p>
+     <div class="auth-preview-card">
+      <div class="auth-preview-head"><span>${t.preview}</span><span>01 / 03</span></div>
+      <div class="auth-preview-surface">
+       <div class="auth-preview-meta"><span>${icon('edit',12)}${t.context}</span><span class="auth-preview-pill">${t.previewStatus}</span></div>
+       <p class="auth-preview-quote">${t.quote} <mark>${t.quoteAccent}</mark></p>
+       <div class="auth-preview-label"><span>${icon('check',12)}${t.label}</span></div>
+      </div>
+      <div class="auth-preview-foot">
+       <span class="auth-preview-icon">${icon('layers',15)}</span>
+       <div><b>${t.annotation}</b><small>${t.annotationNote}</small></div>
+       <span class="auth-preview-done">${icon('check',13)}</span>
+      </div>
+     </div>
+    </div>
+    <div class="auth-steps">
+     <div><span>01</span><b>${t.stepOne}</b></div>
+     <div><span>02</span><b>${t.stepTwo}</b></div>
+     <div><span>03</span><b>${t.stepThree}</b></div>
+    </div>
+    <div class="auth-showcase-foot"><span>AnnotaFlow Studio</span><span>© 2026</span></div>
+   </aside>
+   <div class="auth-main">
+    <header class="auth-topbar">
+     <a class="auth-wordmark" href="#login"><span class="brand-mark">a</span><span>AnnotaFlow<span class="blue">.</span></span></a>
+     <span class="auth-edition">STUDIO 3.0</span>
+     <div class="auth-languages" role="group" aria-label="${lang==='en'?'Language':'Ngôn ngữ'}">${['vi','en'].map(code=>`<button type="button" class="${lang===code?'active':''}" data-action="authLanguage" data-lang="${code}" aria-label="${code==='vi'?'Tiếng Việt':'English'}" aria-pressed="${lang===code}">${code.toUpperCase()}</button>`).join('')}</div>
+    </header>
+    <section class="auth-form-area" aria-labelledby="auth-title">
+     <div class="auth-card">
+      <header class="auth-card-head">
+       <div class="auth-eyebrow"><span class="eyebrow-dot"></span><span>${t.eyebrow}</span></div>
+       <h1 id="auth-title">${cardTitle}</h1>
+       <p class="auth-intro">${intro}</p>
+      </header>
+      ${!recovery?`<div class="auth-mode-switch"><a href="#login" class="${!register?'active':''}">${t.login}</a><a href="#register" class="${register?'active':''}">${t.register}</a></div>`:''}
+      ${demo?`<div class="auth-demo-notice">${icon('info',16)}<span>${t.demoNote}</span></div>`:''}
+      <form id="${recovery?'recovery':register?'register':'login'}-form" ${recovery?`data-view="${view}"`:''}>${fields}<div id="form-error" aria-live="polite" aria-atomic="true"></div><button class="auth-submit" type="submit" ${demo?'disabled':''}><span>${action}</span>${icon('arrow',16)}</button></form>
+      <p class="auth-secure-note">${icon('layers',14)}<span>${t.secure}</span></p>
+      ${recovery?`<a class="auth-back" href="#login">${t.back}</a>`:`<footer class="auth-card-footer">${register?t.hasAccount:t.noAccount} <a href="#${register?'login':'register'}">${register?t.login:t.register}</a></footer>`}
+      ${demo?`<div class="auth-demo"><button type="button" class="auth-demo-button" data-action="enterDemo">${icon('play',15)}<span>${t.demoButton}</span></button></div>`:''}
+     </div>
+     <footer class="auth-page-footer">${t.footer}</footer>
+    </section>
+   </div>
+  </div>
  </main>`;
 }

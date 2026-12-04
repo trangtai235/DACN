@@ -2,13 +2,13 @@ import {T} from './state.js';
 import {icon} from './icons.js';
 
 export const nav = [
- ['overview','Tổng quan','Overview','chart'],
+ ['overview','Tổng quan','Overview','grid'],
  ['datasets','Dữ liệu','Data','database'],
- ['annotation','Gán nhãn tự động','Auto labelling','brain'],
+ ['annotation','Gán nhãn tự động','Auto labelling','spark'],
  ['human-review','Người duyệt nhãn (HITL)','Human-in-the-loop','users'],
  ['manual-annotation','Gán nhãn thủ công','Manual annotation','edit'],
  ['label-management','Quản lý nhãn','Label management','layers'],
- ['budget','Kiểm tra theo ngân sách','Budgeted review','chart'],
+ ['budget','Kiểm tra theo ngân sách','Budgeted review','clock'],
  ['exports','Xuất dữ liệu','Export','download'],
  ['members','Thành viên','Members','users'],
  ['project-settings','Cài đặt dự án','Project settings','settings'],
@@ -17,6 +17,6 @@ export const nav = [
 ];
 
 export function navigation(route) {
- const link = ([id,vi,en,ico]) => `<a href="#${id}" class="nav-item ${route===id?'active':''}" ${route===id?'aria-current="page"':''}>${icon(ico,18)}<span>${T(vi,en)}</span></a>`;
- return `<nav aria-label="${T('Điều hướng dự án','Project navigation')}">${nav.slice(0,6).map(link).join('')}<details class="advanced-nav" ${nav.slice(6).some(item=>item[0]===route)?'open':''}><summary>${icon('settings',17)}${T('Nâng cao','Advanced')}</summary>${nav.slice(6).map(link).join('')}</details></nav>`;
+ const link = ([id,vi,en,ico]) => `<a href="#${id}" class="nav-item ${route===id?'active':''}" ${route===id?'aria-current="page"':''}>${icon(ico,17)}<span>${T(vi,en)}</span></a>`;
+ return `<nav aria-label="${T('Điều hướng dự án','Project navigation')}"><div class="nav-section-label">${T('Quy trình chính','Workflow')}</div>${nav.slice(0,6).map(link).join('')}<details class="advanced-nav" ${nav.slice(6).some(item=>item[0]===route)?'open':''}><summary>${icon('settings',16)}<span>${T('Nâng cao','Advanced')}</span></summary>${nav.slice(6).map(link).join('')}</details></nav>`;
 }
