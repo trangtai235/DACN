@@ -349,8 +349,10 @@ def experiment_report(request):
     from studio.services.experiment_reports import comparison
     project = project_for(request, request.GET['project'], True); visible(project, request.user)
     ids = [int(v) for v in request.GET.get('runs', '').split(',') if v][:20]
-    batches = list(project.auto_label_runs.filter(pk__in=ids, schema__isnull=False).order_by('id'))
-    if len(batches) != len(set(ids)): raise ValueError('Một lượt không thuộc dự án hoặc là dữ liệu cũ chưa có schema.')
+    ids = list(dict.fromkeys(ids))
+    by_id = project.auto_label_runs.filter(schema__isnull=False).in_bulk(ids)
+    if len(by_id) != len(ids): raise ValueError('Một lượt không thuộc dự án hoặc là dữ liệu cũ chưa có schema.')
+    batches = [by_id[run_id] for run_id in ids]
     response = JsonResponse(comparison(batches, request.GET.get('bootstrap') == '1'), json_dumps_params={'ensure_ascii': False, 'indent': 2})
     response['Content-Disposition'] = 'attachment; filename="paired-experiment.json"'
     return response

@@ -89,7 +89,7 @@ npm run check
 npm run test:exports
 ```
 
-Kết quả: **174 tests OK (161 + 13)** trong 69,509 giây, không skip;
+Kết quả: **174 tests OK (161 + 13)**, không skip;
 **No changes detected**, **System check identified no issues**,
 **70 module source/build**, **16 converter**. Kiểm thử Django sử dụng SQLite
 cách ly; API/YouTube/LLM được mock. Suite còn chạy browser/HITL, quản lý nhãn,

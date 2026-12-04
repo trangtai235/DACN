@@ -170,6 +170,13 @@ class YouTubeContextTests(TestCase):
         for key, expected in {'common_valid_n': 3, 'scored_n': 3, 'changed_count': 3, 'fixed': 2, 'harmed': 1, 'net_gain': 1, 'input_token_delta_pct': 100}.items():
             self.assertEqual(pairwise[key], expected, key)
         self.assertEqual([r['outcome'] for r in pairwise['sample_changes']], ['fixed', 'fixed', 'harmed'])
+        reverse = self.client.get('/api/studio/collaboration/report', {
+            'project': self.project.pk, 'runs': f'{on.pk},{off.pk}',
+        })
+        self.assertEqual(reverse.status_code, 200, reverse.content)
+        reverse_pairwise, = reverse.json()['pairwise_api_comparison']
+        self.assertEqual((reverse_pairwise['run_id_a'], reverse_pairwise['run_id_b']), (on.pk, off.pk))
+        self.assertEqual((reverse_pairwise['fixed'], reverse_pairwise['harmed'], reverse_pairwise['net_gain']), (1, 2, -1))
         self.assertFalse(Annotation.objects.exists())
         self.assertFalse(GoldAnnotation.objects.exists())
 

@@ -2,8 +2,8 @@
 
 ## Ngữ cảnh YouTube cho LLM — 05/12/2026
 
-**174 tests, OK** (161 cũ + 13 mới), 69,509 giây; bật Playwright và kiểm thử
-vòng đời Chrome trên Windows, không có test bị bỏ qua. Đủ **6 lệnh ở mục 8.2**
+**174 tests, OK** (161 cũ + 13 mới), gồm Playwright và kiểm thử vòng đời
+Chrome trên Windows. Đủ **6 lệnh ở mục 8.2**
 của [kế hoạch](KE_HOACH_NGU_CANH_LLM_VA_BAO_CAO_DOT_03.md) đều đạt:
 build frontend, migration dry-run (**No changes detected**), Django check,
 toàn bộ Django tests, `npm run check` (**70 module source/build**) và
@@ -11,8 +11,10 @@ toàn bộ Django tests, `npm run check` (**70 module source/build**) và
 
 Ngữ cảnh được làm sạch, đóng băng và bật/tắt độc lập với hash ghép cặp; prompt
 chỉ gửi nội dung ví dụ, audit giữ provenance đầy đủ. Báo cáo A/B có Fixed,
-Harmed, Net Gain, token và case đổi nhãn; thiếu ReferenceLabel thì các chỉ số
-đúng/sai là `null`. Không thay đổi mã hóa, SSRF, phân quyền hoặc cơ chế kiểm tra mù.
+Harmed, Net Gain, token và case đổi nhãn. API xuất báo cáo giữ đúng thứ tự
+baseline/candidate đã nhập, có kiểm thử đảo chiều. Thiếu ReferenceLabel thì
+các chỉ số đúng/sai là `null`. Không thay đổi mã hóa, SSRF, phân quyền hoặc cơ
+chế kiểm tra mù.
 
 [Log Django đầy đủ](../backend/private_data/verification/django-youtube-context-full.log)
 và [bàn giao triển khai](TRIEN_KHAI_NGU_CANH_LLM_DOT_03.md).
