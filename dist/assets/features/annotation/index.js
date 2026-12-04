@@ -1,10 +1,10 @@
-import {annotationSourceId,selectAnnotationSource,sourceScopeBar,scopeDraftKind} from '../../core/annotation-scope.js?v=5b47e3c89a10';
-import {commentCard} from './comment-card.js?v=5b47e3c89a10';
-import {state,DEMO} from '../../core/state.js?v=5b47e3c89a10';
-import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=5b47e3c89a10';
-import {api,projectQuery} from '../../core/api.js?v=5b47e3c89a10';
-import {refresh,repaint,navigate} from '../../core/events.js?v=5b47e3c89a10';
-import {T,esc,icon,heading,btn,panel,badge,empty,toast,labelName,modal,closeModal,field,formEnd} from '../../core/ui.js?v=5b47e3c89a10';
+import {annotationSourceId,selectAnnotationSource,sourceScopeBar,scopeDraftKind} from '../../core/annotation-scope.js?v=1b58965445ba';
+import {commentCard} from './comment-card.js?v=1b58965445ba';
+import {state,DEMO} from '../../core/state.js?v=1b58965445ba';
+import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=1b58965445ba';
+import {api,projectQuery} from '../../core/api.js?v=1b58965445ba';
+import {refresh,repaint,navigate} from '../../core/events.js?v=1b58965445ba';
+import {T,esc,icon,heading,btn,panel,badge,empty,toast,labelName,modal,closeModal,field,formEnd} from '../../core/ui.js?v=1b58965445ba';
 let row=null,labels=[],preferences={},sentence,spans=[],picked=new Set(),lastPick=null,note='',history=[],lastSaved=null,goldDraft=null,openedAt=Date.now();
 let expectedRevision=0,scopeId='',projectId=null;
 const rememberNote=()=>{const v=document.querySelector('#annotation-note');if(v)note=v.value;};

@@ -1,4 +1,5 @@
 from core.services.collection import collection_limit
+from core.services.youtube_context import video_metadata
 """Paginated YouTube collection with an exact root/reply cursor at each write."""
 import hashlib
 import httpx
@@ -39,10 +40,14 @@ def run(job,p):
         if response.status_code!=200:raise ValueError(f'YouTube HTTP {response.status_code}; kiểm tra khóa, quota và video.')
         return response.json()
     with httpx.Client(timeout=45,follow_redirects=False) as client:
-        if not source.metadata:
+        if not source.metadata or 'description' not in source.metadata:
             items=get(client,'videos',{'part':'snippet,statistics','id':p['video_id']}).get('items',[])
             if items:
-                source.metadata={'title':items[0]['snippet']['title'],'channel':items[0]['snippet']['channelTitle'],'statistics':items[0].get('statistics',{})};source.name=source.metadata['title'][:200];source.save(update_fields=['name','metadata'])
+                with transaction.atomic():
+                    mutation_guard(job.project,job.actor,True)
+                    source.metadata=video_metadata(items[0],source.metadata)
+                    source.name=(source.metadata['title'] or source.name)[:200]
+                    source.save(update_fields=['name','metadata'])
         while (limit is None or cp['count']<limit) and not cp.get('complete'):
             args={'videoId':p['video_id'],'part':'snippet','maxResults':100,'textFormat':'plainText'}
             if cp['page_token']:args['pageToken']=cp['page_token']

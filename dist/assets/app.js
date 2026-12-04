@@ -1,17 +1,17 @@
-import {state,DEMO,T} from './core/state.js?v=5b47e3c89a10';
-import {api,boot} from './core/api.js?v=5b47e3c89a10';
-import {configureRefresh,navigate} from './core/events.js?v=5b47e3c89a10';
-import {icon,esc,toast,modal,closeModal,btn,nativeRequired} from './core/ui.js?v=5b47e3c89a10';
-import * as auth from './features/auth/index.js?v=5b47e3c89a10';
+import {state,DEMO,T} from './core/state.js?v=1b58965445ba';
+import {api,boot} from './core/api.js?v=1b58965445ba';
+import {configureRefresh,navigate} from './core/events.js?v=1b58965445ba';
+import {icon,esc,toast,modal,closeModal,btn,nativeRequired} from './core/ui.js?v=1b58965445ba';
+import * as auth from './features/auth/index.js?v=1b58965445ba';
 const features={
- projects:()=>import('./features/projects/index.js?v=5b47e3c89a10'),overview:()=>import('./features/overview/index.js?v=5b47e3c89a10'),
- datasets:()=>import('./features/datasets/index.js?v=5b47e3c89a10'),annotation:()=>import('./features/automatic/index.js?v=5b47e3c89a10'),
- models:()=>import('./features/models/index.js?v=5b47e3c89a10'),evaluation:()=>import('./features/evaluation/index.js?v=5b47e3c89a10'),
- exports:()=>import('./features/automatic/exports.js?v=5b47e3c89a10'),'project-settings':()=>import('./features/project-settings/index.js?v=5b47e3c89a10'),
- members:()=>import('./features/members/index.js?v=5b47e3c89a10'),account:()=>import('./features/account/index.js?v=5b47e3c89a10'),
- collaboration:()=>import('./features/collaboration/index.js?v=5b47e3c89a10'),'human-review':()=>import('./features/collaboration/index.js?v=5b47e3c89a10'),
- 'manual-annotation':()=>import('./features/annotation/index.js?v=5b47e3c89a10'),'label-management':()=>import('./features/label-management/index.js?v=5b47e3c89a10'),
- budget:()=>import('./features/budget/index.js?v=5b47e3c89a10')
+ projects:()=>import('./features/projects/index.js?v=1b58965445ba'),overview:()=>import('./features/overview/index.js?v=1b58965445ba'),
+ datasets:()=>import('./features/datasets/index.js?v=1b58965445ba'),annotation:()=>import('./features/automatic/index.js?v=1b58965445ba'),
+ models:()=>import('./features/models/index.js?v=1b58965445ba'),evaluation:()=>import('./features/evaluation/index.js?v=1b58965445ba'),
+ exports:()=>import('./features/automatic/exports.js?v=1b58965445ba'),'project-settings':()=>import('./features/project-settings/index.js?v=1b58965445ba'),
+ members:()=>import('./features/members/index.js?v=1b58965445ba'),account:()=>import('./features/account/index.js?v=1b58965445ba'),
+ collaboration:()=>import('./features/collaboration/index.js?v=1b58965445ba'),'human-review':()=>import('./features/collaboration/index.js?v=1b58965445ba'),
+ 'manual-annotation':()=>import('./features/annotation/index.js?v=1b58965445ba'),'label-management':()=>import('./features/label-management/index.js?v=1b58965445ba'),
+ budget:()=>import('./features/budget/index.js?v=1b58965445ba')
 };
 const modules=new Map();
 async function featureFor(name){
@@ -20,7 +20,7 @@ async function featureFor(name){
  if(!modules.has(key))modules.set(key,features[key]().catch(error=>{modules.delete(key);throw error;}));
  return modules.get(key);
 }
-import {nav,navigation} from './core/navigation.js?v=5b47e3c89a10';
+import {nav,navigation} from './core/navigation.js?v=1b58965445ba';
 let signed=false,currentFeature,refreshing=false,routeLoading=false,routeFailure=null,renderedRoute=null,workspaceLoadedAt=0;
 const routeName=()=>location.hash.slice(1)||'overview';
 async function refresh(route,reload=true,{reuseWorkspace=false}={}){

@@ -1,5 +1,27 @@
 # Xác minh AnnotaFlow Studio 3
 
+## Ngữ cảnh YouTube cho LLM — 05/12/2026
+
+**174 tests, OK** (161 cũ + 13 mới), 69,509 giây; bật Playwright và kiểm thử
+vòng đời Chrome trên Windows, không có test bị bỏ qua. Đủ **6 lệnh ở mục 8.2**
+của [kế hoạch](KE_HOACH_NGU_CANH_LLM_VA_BAO_CAO_DOT_03.md) đều đạt:
+build frontend, migration dry-run (**No changes detected**), Django check,
+toàn bộ Django tests, `npm run check` (**70 module source/build**) và
+`npm run test:exports` (**16 converter**).
+
+Ngữ cảnh được làm sạch, đóng băng và bật/tắt độc lập với hash ghép cặp; prompt
+chỉ gửi nội dung ví dụ, audit giữ provenance đầy đủ. Báo cáo A/B có Fixed,
+Harmed, Net Gain, token và case đổi nhãn; thiếu ReferenceLabel thì các chỉ số
+đúng/sai là `null`. Không thay đổi mã hóa, SSRF, phân quyền hoặc cơ chế kiểm tra mù.
+
+[Log Django đầy đủ](../backend/private_data/verification/django-youtube-context-full.log)
+và [bàn giao triển khai](TRIEN_KHAI_NGU_CANH_LLM_DOT_03.md).
+API YouTube/LLM dùng mock transport/fixture trong kiểm thử; đây là xác minh
+phần mềm, chưa chứng minh cải thiện chất lượng trên dữ liệu thật. Nhóm cần
+chạy đối chứng trên cùng bình luận YouTube có nhãn chuẩn độc lập để lấy số liệu báo cáo.
+Các lỗi quyền Temp/Node trong sandbox được xử lý bằng chạy kiểm thử với quyền
+phù hợp; không sửa test cũ hay hạ mức kiểm tra để đạt kết quả.
+
 ## Khởi động nhẹ, font local và điều hướng — 15/11/2026
 
 **161 tests, OK**, 60,235 giây, gồm các luồng browser và vòng đời Chrome trên Windows.

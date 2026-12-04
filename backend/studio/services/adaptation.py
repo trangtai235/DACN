@@ -10,6 +10,7 @@ from studio.models import LabelSchema, FeedbackApproval, DataPartition, Feedback
 from studio.services.projects import ensure, labels_for, PRESETS
 
 PROMPT_VERSION = 'project-sentence-fewshot-v1'
+CONTEXT_PROMPT_VERSION = 'project-sentence-context-v2'
 
 
 def checksum(value):

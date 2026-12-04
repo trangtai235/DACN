@@ -4,6 +4,8 @@ from pathlib import Path
 from collections import Counter
 from core.services.jobs import enqueue
 from core.services.providers import model_for
+from core.services.youtube_context import normalize_context_fields, build_comment_context
+from studio.services.adaptation import PROMPT_VERSION, CONTEXT_PROMPT_VERSION
 from core.services.transformer_models import artifact_digest
 from integrations.models import ProviderConnection
 from integrations.registry import snapshot
@@ -30,6 +32,7 @@ def job_summary(job, run, branch):
 def summary(run):
     return {'id': run.pk, 'created_at': run.created_at.isoformat(), 'count': len(run.items), 'labels': run.labels,
             'model': run.model_config.get('name'), 'connection': run.connection_config.get('name'),
+            'use_context': bool(run.options.get('use_context', False)), 'context_fields': run.options.get('context_fields', []),
             'local': job_summary(run.local_job, run, 'local'), 'llm': job_summary(run.llm_job, run, 'llm')}
 
 def belongs_to_source(run,source):
@@ -80,14 +83,20 @@ def start(request):
         source=resolve_source(project,p.get('source_id'))
         if source:
             qs = qs.filter(source=source)
-        items = [{'id': c.pk, 'text': c.text, 'source': c.source.name,'source_id':c.source_id} for c in qs]
+        use_context = bool(p.get('use_context', False))
+        context_fields = normalize_context_fields(p.get('context_fields')) if use_context else []
+        items = [{'id': c.pk, 'text': c.text, 'source': c.source.name,'source_id':c.source_id,
+                  **({'youtube_context': build_comment_context(c, context_fields)} if use_context else {})} for c in qs]
         if not items:
             raise ValueError('Chưa có bình luận hợp lệ trong phạm vi đã chọn.')
         connection = configured_connection(project)
         if connection:
             validate_endpoint(connection.base_url)
         run = AutoLabelRun.objects.create(project=project, actor=request.user, labels=labels, items=items,
-                                         model_config=config, connection_config=snapshot(connection) if connection else {},options={'source_id':source.pk if source else None})
+                                         model_config=config, connection_config=snapshot(connection) if connection else {},
+                                         options={'source_id':source.pk if source else None, 'use_context':use_context,
+                                                  'context_fields':context_fields,
+                                                  'prompt_version':CONTEXT_PROMPT_VERSION if use_context else PROMPT_VERSION})
         run.local_job = enqueue(project, request.user, 'auto_label', {'run_id': run.pk, 'branch': 'local'})
         if connection:
             run.llm_job = enqueue(project, request.user, 'auto_label', {'run_id': run.pk, 'branch': 'llm'})

@@ -8,6 +8,7 @@ from django.utils import timezone
 from core.models import Comment, Prediction, AuditEvent, audit
 from core.services.jobs import enqueue
 from core.services.providers import local_predict, model_for
+from core.services.youtube_context import normalize_context_fields, build_comment_context
 from core.services.transformer_models import artifact_digest
 from integrations.models import ProviderConnection
 from integrations.registry import snapshot, predict as api_predict
@@ -15,7 +16,7 @@ from integrations.providers.base import parse_result
 from studio.models import (AutoLabelRun, PredictionPair, PairDecision, Annotation, AnnotationEvent,
                            AIExposure, GoldAnnotation, ProjectLabel)
 from studio.services.projects import mutation_guard, ensure, validate_spans, resolve_source
-from .adaptation import current_schema, schema_labels, compatibility, text_hash, retrieve, PROMPT_VERSION
+from .adaptation import current_schema, schema_labels, compatibility, text_hash, retrieve, PROMPT_VERSION, CONTEXT_PROMPT_VERSION
 
 
 def human_label_exposures(project,user):
@@ -90,7 +91,10 @@ def start_run(project, actor, payload):
     if compatible['state'] == 'compatible':
         config = {'id': model.pk, 'name': model.name, 'algorithm': model.algorithm, 'artifact_path': model.artifact_path,
                   'artifact_sha256': artifact_digest(model.artifact_path)}
-    qs = project.comments.filter(unusable=False).order_by('id')
+    use_context = bool(payload.get('use_context', False))
+    context_fields = normalize_context_fields(payload.get('context_fields')) if use_context else []
+    prompt_version = CONTEXT_PROMPT_VERSION if use_context else PROMPT_VERSION
+    qs = project.comments.filter(unusable=False).select_related('source').order_by('id')
     if source: qs = qs.filter(source=source)
     if payload.get('comment_ids'): qs = qs.filter(pk__in=payload['comment_ids'])
     comments = list(qs[:2000])
@@ -98,13 +102,15 @@ def start_run(project, actor, payload):
     run = AutoLabelRun.objects.create(project=project, actor=actor, schema=schema, request_key=key,
         labels=schema_labels(schema), items=[{'id': c.id, 'text': c.text, 'context': c.context} for c in comments],
         model_config=config, connection_config=snapshot(connection) if connection else {},
-        options={'few_shot': bool(payload.get('few_shot', True)), 'prompt_version': PROMPT_VERSION,
+        options={'few_shot': bool(payload.get('few_shot', True)), 'use_context': use_context,
+                 'context_fields': context_fields, 'prompt_version': prompt_version,
                  'compatibility': compatible, 'demo': project.is_demo,'source_id':source.pk if source else None})
     for c in comments:
         examples = retrieve(project, schema, c) if connection and run.options['few_shot'] else []
+        yt_ctx = build_comment_context(c, context_fields) if connection and use_context else {}
         PredictionPair.objects.create(run=run, comment=c, text=c.text, context=c.context, text_hash=text_hash(c.text, c.context),
             branches={'local': {'state': 'pending' if config else ('missing' if not model else 'incompatible'), 'message': compatible['reason']},
-                      'api': {'state': 'pending' if connection else 'missing', 'examples': examples}})
+                      'api': {'state': 'pending' if connection else 'missing', 'examples': examples, 'context_snapshot': yt_ctx}})
     if config: run.local_job = enqueue(project, actor, 'paired_predict', {'run_id': run.id, 'branch': 'local'})
     if connection: run.llm_job = enqueue(project, actor, 'paired_predict', {'run_id': run.id, 'branch': 'api'})
     run.save(update_fields=['local_job', 'llm_job'])
@@ -131,7 +137,7 @@ def resume_run(run_id, actor, payload):
     if current_schema(old.project).sha256!=old.schema.sha256:raise ValueError('Bộ nhãn đã đổi. Tạo lượt mới thay vì chạy lại gợi ý cũ.')
     for branch in branches:
         if not (old.model_config if branch=='local' else old.connection_config):raise ValueError('Nhánh '+branch+' chưa có cấu hình. Chọn model/API và tạo lượt mới.')
-    originals=[pair for pair in old.pairs.filter(comment__source=source,comment__unusable=False).select_related('comment')
+    originals=[pair for pair in old.pairs.filter(comment__source=source,comment__unusable=False).select_related('comment__source')
                if any(not prediction_ready(pair,b) for b in branches)]
     if not originals:raise ValueError('Các nhánh đã chọn đã có đủ gợi ý cho video này.')
     if any(p.text_hash!=text_hash(p.comment.text,p.comment.context) for p in originals):raise ValueError('Bình luận đã đổi. Tạo lượt mới cho dữ liệu hiện tại.')
@@ -143,6 +149,8 @@ def resume_run(run_id, actor, payload):
         states={}
         for branch in ('local','api'):
             state=deepcopy(original.branches.get(branch,{}))
+            if branch=='api' and old.options.get('use_context') and 'context_snapshot' not in state:
+                state['context_snapshot']=build_comment_context(original.comment,old.options.get('context_fields'))
             state['source_pair_id']=original.pk
             if prediction_ready(original,branch):state['state']='complete'
             else:
@@ -198,10 +206,20 @@ def run_branch(job, payload):
             else:
                 connection = ProviderConnection.objects.get(pk=run.connection_config['id'], project=run.project)
                 if snapshot(connection) != run.connection_config: raise ValueError('Cấu hình API đã đổi; tạo lượt mới.')
+                use_context = bool(run.options.get('use_context', False))
+                context_fields = run.options.get('context_fields', [])
+                prompt_version = run.options.get('prompt_version', CONTEXT_PROMPT_VERSION if use_context else PROMPT_VERSION)
                 prompt_context = {'guidelines': run.schema.snapshot['guidelines'], 'examples': state.get('examples', []),
-                                  'context': pair.context, 'prompt_version': PROMPT_VERSION}
+                                  'prompt_version': prompt_version, 'use_context': use_context}
+                if use_context:
+                    prompt_context['youtube_context'] = state.get('context_snapshot', {})
+                else:
+                    prompt_context['context'] = ''
+                prompt_context['context_fields'] = context_fields
                 value = api_predict(connection, pair.text, run.labels, sentence_only=True, prompt_context=prompt_context)
-                config = {**run.connection_config, **prompt_context}
+                config = {**run.connection_config, **prompt_context,
+                          'youtube_context': prompt_context.get('youtube_context', {}),
+                          'context_snapshot': state.get('context_snapshot', {}) if use_context else {}}
             parsed = parse_result(value, pair.text, run.labels, sentence_only=branch == 'api')
             # Keep local Unicode offsets; sentence comparison does not compare spans.
             with transaction.atomic():

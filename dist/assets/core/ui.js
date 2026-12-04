@@ -1,5 +1,5 @@
-import {icon} from './icons.js?v=5b47e3c89a10';
-import {state,T,DEMO} from './state.js?v=5b47e3c89a10';
+import {icon} from './icons.js?v=1b58965445ba';
+import {state,T,DEMO} from './state.js?v=1b58965445ba';
 export {icon,T};
 export const $=s=>document.querySelector(s);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

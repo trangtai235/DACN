@@ -8,6 +8,8 @@ from reviewing.models import ReviewTask
 from studio.services import collaboration as service
 from studio.services.adaptation import current_schema, compatibility, readiness, freeze_dataset, schema_labels, checksum
 from core.services.jobs import enqueue
+from core.services.youtube_context import clean_video_description
+from studio.services.adaptation import PROMPT_VERSION
 from django.db.models import F
 
 
@@ -25,6 +27,8 @@ def decision_json(d):
 def prediction_json(pred):
     return {'id': pred.id, 'label': pred.label, 'spans': pred.spans, 'source': pred.provider, 'model': pred.model_version,
             'latency_ms': pred.latency_ms, 'input_tokens': pred.input_tokens, 'output_tokens': pred.output_tokens,
+            'use_context': bool((pred.config_snapshot or {}).get('use_context', False)),
+            'prompt_version': (pred.config_snapshot or {}).get('prompt_version', ''),
             'estimated_cost_usd': pred.estimated_cost_usd} if pred else None
 
 
@@ -140,9 +144,16 @@ def detail_response(request,pair_id):
             clock_tick(d,'start','first_decision');d.save(update_fields=['clock'])
     own = Annotation.objects.filter(comment=pair.comment, user=request.user).first()
     reveal = bool(d and d.exposed_at and d.viewed_predictions == [pk for pk in (pair.local_prediction_id, pair.api_prediction_id) if pk]) and not in_blind(pair.run.project, request.user)
+    src_meta = pair.comment.source.metadata or {}
     return JsonResponse({'workspace_version':1,'assisted_view_supported':True,'text_hash':pair.text_hash,'prediction_status':statuses,'id': pair.id, 'text': pair.text, 'context': pair.context, 'state': state,
         'comment_id':pair.comment_id,'source_id':pair.comment.source_id,'source':pair.comment.source.name,'source_kind':pair.comment.source.kind,
         'video_id':pair.comment.source.external_id if pair.comment.source.kind=='youtube' else '',
+        'video_title':src_meta.get('title', ''), 'video_channel':src_meta.get('channel', ''),
+        'video_description':clean_video_description(src_meta.get('description_clean') or src_meta.get('description', '')),
+        'run_options':{'use_context':bool(pair.run.options.get('use_context', False)),
+                       'context_fields':pair.run.options.get('context_fields', []),
+                       'few_shot':bool(pair.run.options.get('few_shot', True)),
+                       'prompt_version':pair.run.options.get('prompt_version', PROMPT_VERSION)},
         'external_id':pair.comment.external_id,'author':pair.comment.author,
         'published_at':pair.comment.published_at.isoformat() if pair.comment.published_at else None,
         'tokens':[{'text':m.group(),'start':m.start(),'end':m.end()} for m in re.finditer(r'\S+',pair.text)],

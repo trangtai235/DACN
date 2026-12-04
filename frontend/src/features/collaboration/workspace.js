@@ -38,7 +38,7 @@ export function suggestion(c,labels,locked,canManage=false){
   if(!c.revealed&&Object.keys(statuses).length)body+=`<div class="hitl-branch-status">${Object.entries(statuses).map(([key,s])=>`<span title="${esc(s.message)}">${key==='local'?'Local':'LLM API'} · ${esc({queued:'Chờ chạy',running:'Đang chạy',interrupted:'Đã dừng',error:'Lỗi',paused:'Chưa chạy',missing:'Chưa cấu hình',incompatible:'Không tương thích',complete:'Đã có kết quả'}[s.state]||s.state)}</span>`).join('')}</div>`;
  }
  if(c.revealed){
-  body+=`<details class="hitl-model-detail" ${consensus?'':'open'}><summary>Chi tiết mô hình</summary><div class="hitl-model-results">${prediction(c.local,'Local','useLocal')}${prediction(c.api,'LLM API','useApi')}</div>
+  body+=`<details class="hitl-model-detail" ${consensus?'':'open'}><summary>Chi tiết mô hình</summary><p>LLM: ${(c.api?.use_context??c.run_options?.use_context)?'Có ngữ cảnh YouTube':'Không dùng ngữ cảnh'}</p><div class="hitl-model-results">${prediction(c.local,'Local','useLocal')}${prediction(c.api,'LLM API','useApi')}</div>
   ${Object.entries(c.branches).filter(([,v])=>v.error).map(([key,v])=>`<p class="form-error" role="alert">${esc(key)}: ${esc(v.error)}</p>`).join('')}
   <details class="hitl-trace"><summary>Thông tin dự đoán</summary><pre>${esc(JSON.stringify({local:c.local,api:c.api,branches:c.branches},null,2))}</pre></details></details>`;
  }
