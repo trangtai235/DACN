@@ -1,8 +1,8 @@
-import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery} from '../../core/annotation-scope.js?v=528250eb397e';
-import {state,DEMO} from '../../core/state.js?v=528250eb397e';
-import {api} from '../../core/api.js?v=528250eb397e';
-import {refresh,navigate} from '../../core/events.js?v=528250eb397e';
-import {T,esc,heading,btn,panel,select,formEnd,modal,closeModal,toast,num,pct,date,nativeRequired} from '../../core/ui.js?v=528250eb397e';
+import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery} from '../../core/annotation-scope.js?v=f77ea0335386';
+import {state,DEMO} from '../../core/state.js?v=f77ea0335386';
+import {api} from '../../core/api.js?v=f77ea0335386';
+import {refresh,navigate} from '../../core/events.js?v=f77ea0335386';
+import {T,esc,heading,btn,panel,select,formEnd,modal,closeModal,toast,num,pct,date,nativeRequired} from '../../core/ui.js?v=f77ea0335386';
 
 let listing={runs:[],api_ready:false},detail=null,selected=null,projectId=null,page=1,onlyDifferent=false,query='',scopeId='';
 const active=job=>job&&['queued','running'].includes(job.status);

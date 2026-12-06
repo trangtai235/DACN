@@ -317,6 +317,31 @@
   color: #64748b;
 }
 
+.auth-topbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.auth-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.auth-theme-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
 .auth-languages {
   display: flex;
   gap: 4px;
@@ -324,7 +349,6 @@
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
-  margin-left: auto;
 }
 
 .auth-languages button {
@@ -695,5 +719,80 @@
   .auth-options {
     flex-wrap: wrap;
     row-gap: 10px;
+  }
+}
+
+:root[data-theme="dark"] .auth-screen,
+:root[data-theme="dark"] .auth-form-panel {
+  background: #0b1120;
+  color: #e2e8f0;
+}
+
+:root[data-theme="dark"] .auth-wordmark,
+:root[data-theme="dark"] .auth-card-head h1,
+:root[data-theme="dark"] .auth-mode-switch a.active {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .auth-edition,
+:root[data-theme="dark"] .auth-intro,
+:root[data-theme="dark"] .auth-mode-switch a {
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .auth-card,
+:root[data-theme="dark"] .auth-languages,
+:root[data-theme="dark"] .auth-theme-btn {
+  background: #111827;
+  border-color: #273244;
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] .auth-theme-btn:hover {
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .auth-languages button {
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .auth-languages button.active {
+  background: rgb(59 130 246 / 18%);
+  color: #60a5fa;
+}
+
+:root[data-theme="dark"] .auth-mode-switch {
+  background: #1e293b;
+}
+
+:root[data-theme="dark"] .auth-mode-switch a.active {
+  background: #111827;
+}
+
+:root[data-theme="dark"] .auth-field label {
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] .auth-input-wrap input {
+  background: #1e293b;
+  border-color: #3b495e;
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .auth-demo-button {
+  background: rgb(59 130 246 / 16%);
+  border-color: rgb(96 165 250 / 35%);
+  color: #93c5fd;
+}
+
+:root[data-theme="dark"] .auth-demo-button:hover {
+  background: rgb(59 130 246 / 26%);
+}
+
+@media (max-width: 960px) {
+  :root[data-theme="dark"] .auth-topbar {
+    background: #111827;
+    border-bottom-color: #273244;
   }
 }

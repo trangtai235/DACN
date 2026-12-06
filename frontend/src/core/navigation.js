@@ -10,6 +10,8 @@ export const nav = [
  ['label-management','Quản lý nhãn','Label management','layers'],
  ['budget','Kiểm tra theo ngân sách','Budgeted review','clock'],
  ['exports','Xuất dữ liệu','Export','download'],
+ ['quality','Chất lượng & đồng thuận','Quality & agreement','shield'],
+ ['versions','Phiên bản dữ liệu','Dataset versions','layers'],
  ['members','Thành viên','Members','users'],
  ['project-settings','Cài đặt dự án','Project settings','settings'],
  ['models','Mô hình & API','Models & API','brain'],

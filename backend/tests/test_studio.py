@@ -128,6 +128,11 @@ class StudioTests(TestCase):
     def test_versions_restore_monotonic_revision_backup_and_null_gold(self):
         self.submit();GoldAnnotation.objects.create(comment=self.comment,label=None,note='No label',adjudicator=self.users[0])
         r=self.post('studio/versions',self.payload(name='v1'));self.assertEqual(r.status_code,200);v=DatasetVersion.objects.get(pk=r.json()['id'])
+        list_r=self.client.get(f'/api/studio/versions?project={self.project.id}');self.assertEqual(list_r.status_code,200)
+        versions=list_r.json()['versions'];self.assertEqual(len(versions),1);self.assertEqual(versions[0]['id'],v.id);self.assertEqual(versions[0]['name'],'v1');self.assertEqual(versions[0]['sha256'],v.sha256);self.assertEqual(versions[0]['count'],1)
+        self.client.force_login(self.users[1])
+        self.assertEqual(self.client.get(f'/api/studio/versions?project={self.project.id}').status_code,403)
+        self.client.force_login(self.users[0])
         self.assertEqual(v.sha256,hashlib.sha256(json.dumps(v.snapshot,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest())
         a=Annotation.objects.get();a.revision=9;a.seconds=999;a.save()
         r=self.post(f'studio/versions/{v.id}/restore',self.payload(confirm='v1'));self.assertEqual(r.status_code,200);a=Annotation.objects.get();self.assertGreater(a.revision,9);self.assertEqual(a.seconds,10);self.assertIsNone(GoldAnnotation.objects.get().label);self.assertEqual(DatasetVersion.objects.count(),3)

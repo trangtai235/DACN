@@ -31,6 +31,9 @@ external:'M14 3h7v7 M21 3 10 14 M10 3H3v18h18v-7',
 eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
 lock:'M6 10h12v11H6V10Z M8 10V6a4 4 0 0 1 8 0v4',
 bolt:'m13 2-9 12h7l-1 8 10-13h-7l1-7Z',
-youtube:'M3 6h18v12H3V6Z m7 3 6 3-6 3V9Z'
+youtube:'M3 6h18v12H3V6Z m7 3 6 3-6 3V9Z',
+message:'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z',
+sun:'M12 4V2 M12 22v-2 M4.93 4.93 3.51 3.51 M20.49 20.49l-1.42-1.42 M4 12H2 M22 12h-2 M4.93 19.07l-1.42 1.42 M20.49 3.51l-1.42 1.42 M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
+moon:'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z'
 };
 export function icon(name,size=18){return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.file}"/></svg>`;}

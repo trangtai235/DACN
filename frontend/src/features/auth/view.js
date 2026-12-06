@@ -1,4 +1,5 @@
 import {icon} from '../../core/icons.js';
+import {state} from '../../core/state.js';
 
 export const authText = {
  vi: {
@@ -105,7 +106,10 @@ export function authMarkup({view='login', lang='vi', demo=false}) {
     <header class="auth-topbar">
      <a class="auth-wordmark" href="#login"><span class="brand-mark">a</span><span>AnnotaFlow<span class="blue">.</span></span></a>
      <span class="auth-edition">STUDIO 3.0</span>
-     <div class="auth-languages" role="group" aria-label="${lang==='en'?'Language':'Ngôn ngữ'}">${['vi','en'].map(code=>`<button type="button" class="${lang===code?'active':''}" data-action="authLanguage" data-lang="${code}" aria-label="${code==='vi'?'Tiếng Việt':'English'}" aria-pressed="${lang===code}">${code.toUpperCase()}</button>`).join('')}</div>
+     <div class="auth-topbar-controls">
+      <button type="button" class="auth-theme-btn" data-action="authTheme" title="${state.theme==='dark'?(lang==='en'?'Switch to light mode':'Chuyển giao diện sáng'):(lang==='en'?'Switch to dark mode':'Chuyển giao diện tối')}" aria-label="${lang==='en'?'Toggle dark mode':'Đổi giao diện sáng/tối'}">${icon(state.theme==='dark'?'sun':'moon',15)}</button>
+      <div class="auth-languages" role="group" aria-label="${lang==='en'?'Language':'Ngôn ngữ'}">${['vi','en'].map(code=>`<button type="button" class="${lang===code?'active':''}" data-action="authLanguage" data-lang="${code}" aria-label="${code==='vi'?'Tiếng Việt':'English'}" aria-pressed="${lang===code}">${code.toUpperCase()}</button>`).join('')}</div>
+     </div>
     </header>
     <section class="auth-form-area" aria-labelledby="auth-title">
      <div class="auth-card">

@@ -65,3 +65,7 @@
   .ps-dialog-actions > .btn { flex: 1; }
   .ps-dialog-actions [data-test-button] { flex-basis: 100%; margin-right: 0; }
 }
+:root[data-theme="dark"] .ps-check-result.success { color: #6ee7b7; }
+:root[data-theme="dark"] .ps-check-result.failed { color: #fda4af; }
+:root[data-theme="dark"] .project-danger-zone h2,
+:root[data-theme="dark"] .project-danger-zone p { color: #fecdd3; }

@@ -1,4 +1,5 @@
 from pathlib import Path
+from django.views.decorators.http import require_http_methods
 from .common import *
 from studio.services.quality import quality
 from studio.services.exports import records,render,FORMATS
@@ -10,8 +11,12 @@ def create_version(project,user,name,restored_from=None):
     return DatasetVersion.objects.create(project=project,name=name[:160],snapshot=snap,sha256=hashlib.sha256(raw).hexdigest(),metrics=quality(project),created_by=user,restored_from=restored_from)
 
 @api
-@require_POST
+@require_http_methods(['GET','POST'])
 def version_create(request):
+    if request.method=='GET':
+        project=project_for(request,request.GET['project'],True)
+        if in_blind(project,request.user):return JsonResponse({'versions':[]})
+        return JsonResponse({'versions':[{'id':v.id,'name':v.name,'sha256':v.sha256,'created_at':v.created_at.isoformat(),'count':len(v.snapshot.get('comments',[]))} for v in project.dataset_versions.order_by('-id')[:30]]})
     p=data(request);project=project_for(request,p['project'],True)
     if in_blind(project,request.user):raise PermissionError('Hoàn tất lượt mù trước khi chụp phiên bản.')
     name=str(p.get('name','')).strip()

@@ -14,3 +14,17 @@
 .import-mapping{margin-bottom:18px;border:1px solid #e2e8f0;border-radius:9px;padding:12px 14px;background:#f8fafc}.import-mapping summary{font-size:13px;font-weight:600;color:#475569;cursor:pointer}.import-mapping[open] summary{margin-bottom:16px}
 .import-dialog .modal-actions{margin:6px -24px 0;padding:16px 24px;border-top:1px solid #e2e8f0;background:#f8fafc;gap:10px}.import-dialog .modal-actions .btn{min-height:40px;border-radius:9px;padding:9px 16px;font-size:13px}.import-dialog .modal-actions .primary{background:#2563eb;border-color:#2563eb}.import-dialog .modal-actions .primary:hover{background:#1d4ed8}
 @media(max-width:480px){.modal:has(.import-dialog) .modal-head{padding:18px}.modal:has(.import-dialog) .modal-body{padding:18px 18px 0}.import-dialog .modal-actions{margin-left:-18px;margin-right:-18px;padding:14px 18px}.import-options{grid-template-columns:1fr;gap:0}.import-dialog .import-checkbox{margin:0 0 18px}.import-methods .btn{gap:5px;padding:8px;font-size:12px}}
+:root[data-theme="dark"] .modal:has(.import-dialog),
+:root[data-theme="dark"] .modal:has(.import-dialog) .modal-head{border-color:#273244;background:#111827}
+:root[data-theme="dark"] .modal:has(.import-dialog) .modal-head h2,
+:root[data-theme="dark"] .import-dialog input:not([type=checkbox]),
+:root[data-theme="dark"] .import-dialog textarea{color:#f8fafc}
+:root[data-theme="dark"] .import-methods,
+:root[data-theme="dark"] .import-mapping,
+:root[data-theme="dark"] .import-dialog .modal-actions{background:#1e293b;border-color:#273244}
+:root[data-theme="dark"] .import-methods .btn.active{background:#111827;color:#60a5fa}
+:root[data-theme="dark"] .import-dialog .form-row label,
+:root[data-theme="dark"] .import-dialog .import-checkbox,
+:root[data-theme="dark"] .import-mapping summary{color:#cbd5e1}
+:root[data-theme="dark"] .import-dialog input:not([type=checkbox]),
+:root[data-theme="dark"] .import-dialog textarea{background:#1e293b;border-color:#3b495e}
