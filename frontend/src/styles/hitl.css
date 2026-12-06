@@ -239,6 +239,22 @@
   overflow-wrap: anywhere;
 }
 
+.compact-comment .yt-comment-parent {
+  margin: 8px 0;
+  padding: 8px 11px;
+  border-left: 2px solid var(--af-blue-border);
+  background: var(--af-blue-wash);
+}
+
+.compact-comment .yt-comment-parent summary {
+  color: var(--af-blue);
+  font-weight: 600;
+}
+
+.compact-comment .yt-comment-parent p:last-child {
+  margin-bottom: 0;
+}
+
 .compact-comment-source {
   display: flex;
   align-items: center;
@@ -680,6 +696,21 @@
 
 .hitl-queue tr[aria-current=true] {
   background: var(--af-blue-wash);
+}
+
+.hitl-priority-count {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid var(--af-amber-border);
+  border-radius: 6px;
+  background: var(--af-amber-wash);
+  color: var(--af-ink);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.hitl-priority-count:empty {
+  display: none;
 }
 
 .hitl-queue td:first-child {

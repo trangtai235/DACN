@@ -1,5 +1,9 @@
 # Xác minh AnnotaFlow Studio 3
 
+## Báo cáo ghép cặp theo ngữ cảnh — 06/12/2026
+
+**20 test ngữ cảnh, 181 test toàn bộ, 0 skip.** Đủ 7 lệnh nghiệm thu đạt trên SQLite kiểm thử, gồm migration dry-run, Django check, build frontend, kiểm tra 70 module và 16 bộ xuất dữ liệu. Các ca endpoint dùng fixture ID 101–105, kết quả nghiên cứu C1/C2 trên lượt thật **chưa đo**. [Bảng minh chứng, JSON giả lập và cách xuất từ HITL](BAN_GIAO_DOI_CHIEU_NGU_CANH_DOT_03.md)
+
 ## Ngữ cảnh YouTube cho LLM — 05/12/2026
 
 **174 tests, OK** (161 cũ + 13 mới), gồm Playwright và kiểm thử vòng đời

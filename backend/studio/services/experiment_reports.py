@@ -1,9 +1,14 @@
 """Paired ID export. References are read only after inference, never by retrieval/policies."""
 import random
+from collections import Counter
 from itertools import combinations
 from experiments.models import ReferenceLabel
 from experiments.training import metrics
+from studio.models import PredictionPair
 from .adaptation import checksum, schema_labels
+
+
+PARENT_COMMENT_GROUPS = ('sent', 'requested_missing', 'not_requested', 'unknown')
 
 
 def api_condition(batch):
@@ -12,32 +17,97 @@ def api_condition(batch):
     return 'api-fewshot-retrieval' if batch.options.get('few_shot') else 'api-label-descriptions'
 
 
+def context_config(batch):
+    return {key: batch.options.get(key) for key in ('use_context', 'context_fields', 'few_shot', 'prompt_version')}
+
+
+def saved_context_snapshot(pair, project_id):
+    config = pair.api_prediction.config_snapshot or {}
+    snapshot = config.get('context_snapshot')
+    if isinstance(snapshot, dict):
+        return snapshot
+
+    # A resume may have rebuilt the branch snapshot while reusing an older prediction.
+    # Follow copied results back to the pair that made the prediction.
+    branch = pair.branches['api']
+    while branch.get('source_pair_id') and config.get('run_id') != pair.run_id:
+        original = PredictionPair.objects.filter(
+            pk=branch['source_pair_id'], pk__lt=pair.pk, run__project_id=project_id,
+            comment_id=pair.comment_id, text_hash=pair.text_hash,
+        ).only('run_id', 'api_prediction_id', 'comment_id', 'text_hash', 'branches').first()
+        if original is None:
+            return None
+        if original.api_prediction_id != pair.api_prediction_id:
+            break
+        pair = original
+        branch = pair.branches['api']
+    snapshot = branch.get('context_snapshot')
+    return snapshot if isinstance(snapshot, dict) else None
+
+
+def candidate_parent_comment_group(config, pair, project_id):
+    enabled, fields = config['use_context'], config['context_fields']
+    if enabled is False or (isinstance(fields, list) and 'parent_comment' not in fields):
+        return 'not_requested'
+    if enabled is not True or not isinstance(fields, list):
+        return 'unknown'
+    snapshot = saved_context_snapshot(pair, project_id)
+    if snapshot is None:
+        return 'unknown'
+    return 'sent' if snapshot.get('parent_comment') else 'requested_missing'
+
+
+def api_outcome(baseline, candidate, ref, keys):
+    if ref not in keys:
+        return 'unreferenced'
+    if baseline == candidate:
+        return 'unchanged'
+    if candidate == ref:
+        return 'fixed'
+    return 'harmed' if baseline == ref else 'still_wrong'
+
+
+def summarize_outcomes(outcomes):
+    common_valid_n = sum(outcomes.values())
+    scored_n = common_valid_n - outcomes['unreferenced']
+    return {'common_valid_n': common_valid_n, 'scored_n': scored_n,
+            'fixed': outcomes['fixed'] if scored_n else None,
+            'harmed': outcomes['harmed'] if scored_n else None,
+            'net_gain': outcomes['fixed'] - outcomes['harmed'] if scored_n else None}
+
+
 def pairwise_api_comparison(batches, maps, refs, keys):
     available = [(batch, {key: p for key, p in pairs.items()
                   if p.branches.get('api', {}).get('state') == 'complete' and p.api_prediction_id})
                  for batch, pairs in zip(batches, maps)]
     result = []
     for (a, left), (b, right) in combinations([(batch, pairs) for batch, pairs in available if pairs], 2):
-        pair_ids = sorted(left.keys() & right.keys())
-        scored = [key for key in pair_ids if refs.get(key[0]) in keys]
-        changed = [key for key in pair_ids if left[key].api_prediction.label != right[key].api_prediction.label]
-        fixed = sum(left[k].api_prediction.label != refs[k[0]] and right[k].api_prediction.label == refs[k[0]] for k in scored)
-        harmed = sum(left[k].api_prediction.label == refs[k[0]] and right[k].api_prediction.label != refs[k[0]] for k in scored)
-        tokens_a = sum(left[k].api_prediction.input_tokens for k in pair_ids)
-        tokens_b = sum(right[k].api_prediction.input_tokens for k in pair_ids)
+        config_a, config_b = context_config(a), context_config(b)
+        groups = {name: Counter() for name in PARENT_COMMENT_GROUPS}
+        tokens_a = tokens_b = changed_count = 0
         samples = []
-        for key in changed[:20]:
-            baseline, candidate, ref = left[key].api_prediction.label, right[key].api_prediction.label, refs.get(key[0])
-            outcome = 'unreferenced' if ref not in keys else 'fixed' if candidate == ref else 'harmed' if baseline == ref else 'still_wrong'
-            samples.append({'comment_id': key[0], 'text': left[key].text[:200],
-                            'baseline_label': baseline, 'candidate_label': candidate,
-                            'reference_label': ref if ref in keys else None, 'outcome': outcome})
+        for key in sorted(left.keys() & right.keys()):
+            pred_a, pred_b = left[key].api_prediction, right[key].api_prediction
+            tokens_a += pred_a.input_tokens
+            tokens_b += pred_b.input_tokens
+            ref = refs.get(key[0])
+            outcome = api_outcome(pred_a.label, pred_b.label, ref, keys)
+            group = candidate_parent_comment_group(config_b, right[key], b.project_id)
+            groups[group][outcome] += 1
+            if pred_a.label != pred_b.label:
+                changed_count += 1
+                if len(samples) < 20:
+                    samples.append({'comment_id': key[0], 'text': left[key].text[:200],
+                                    'baseline_label': pred_a.label, 'candidate_label': pred_b.label,
+                                    'reference_label': ref if outcome != 'unreferenced' else None, 'outcome': outcome})
+        totals = sum(groups.values(), Counter())
         result.append({'run_id_a': a.pk, 'run_id_b': b.pk, 'condition_a': api_condition(a), 'condition_b': api_condition(b),
-                       'common_valid_n': len(pair_ids), 'changed_count': len(changed), 'scored_n': len(scored),
+                       'context_config_a': config_a, 'context_config_b': config_b,
+                       **summarize_outcomes(totals), 'changed_count': changed_count,
                        'input_tokens_a': tokens_a, 'input_tokens_b': tokens_b,
                        'input_token_delta_pct': (tokens_b - tokens_a) / tokens_a * 100 if tokens_a else None,
-                       'fixed': fixed if scored else None, 'harmed': harmed if scored else None,
-                       'net_gain': fixed - harmed if scored else None, 'sample_changes': samples})
+                       'sample_changes': samples,
+                       'candidate_parent_comment': {name: summarize_outcomes(outcomes) for name, outcomes in groups.items()}})
     return result
 
 

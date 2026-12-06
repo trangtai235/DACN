@@ -17,7 +17,8 @@ from experiments.models import ReferenceLabel, ModelRun
 from integrations.models import ProviderConnection
 from integrations.providers.base import prompt, _prompt
 from integrations.secrets import encrypt
-from studio.models import AutoLabelRun, Annotation, GoldAnnotation
+from reviewing.models import ReviewRun, ReviewTask
+from studio.models import AutoLabelRun, Annotation, GoldAnnotation, PairDecision
 from studio.services.projects import ensure
 from studio.services.adaptation import PROMPT_VERSION, CONTEXT_PROMPT_VERSION
 from studio.services.collaboration import start_run, resume_run, run_branch
@@ -101,7 +102,8 @@ class YouTubeContextTests(TestCase):
         ensure(self.project)
         self.source = Source.objects.create(project=self.project, kind='youtube', name='Video', external_id='fixture-video',
             metadata={'title': 'Tiêu đề gốc', 'channel': 'Kênh gốc', 'description': 'Nội dung gốc https://example.com', 'custom': 'giữ lại'})
-        self.comments = [Comment.objects.create(project=self.project, source=self.source, text=f'Bình luận {i}', context='Bình luận cha') for i in range(3)]
+        self.comments = [Comment.objects.create(pk=i, project=self.project, source=self.source,
+            text=f'Bình luận {i}', context='Bình luận cha') for i in (101, 102, 103)]
         self.connection = ProviderConnection.objects.create(project=self.project, name='Fixture API', kind='openai_compatible',
             model='fixture', base_url='https://api.example.com/v1', encrypted_key=encrypt('fixture-only'))
         self.client.force_login(self.owner)
@@ -110,15 +112,40 @@ class YouTubeContextTests(TestCase):
         return start_run(self.project, self.owner, {'model_id': None, 'connection_id': self.connection.pk, 'few_shot': False, **extra})
 
     def execute(self, run, labels):
-        values = [{'label': label, 'input_tokens': 20 if run.options['use_context'] else 10, 'output_tokens': 2} for label in labels]
+        values = [label if isinstance(label, Exception) else
+                  {'label': label, 'input_tokens': 20 if run.options['use_context'] else 10, 'output_tokens': 2}
+                  for label in labels]
         with patch('studio.services.collaboration.api_predict', side_effect=values) as predict:
             run_branch(run.llm_job, {'run_id': run.pk, 'branch': 'api'})
-        self.assertEqual(run.pairs.filter(api_prediction__isnull=False).count(), 3)
+        self.assertEqual(predict.call_count, len(labels))
+        self.assertEqual(run.pairs.filter(api_prediction__isnull=False).count(), sum(isinstance(v, dict) for v in values))
         return predict
 
     def references(self):
         for comment in self.comments:
             ReferenceLabel.objects.create(comment=comment, label='NON_TOXIC', provenance='Independent fixture', created_by=self.owner)
+
+    def report_response(self, *runs, project=None):
+        return self.client.get('/api/studio/collaboration/report', {
+            'project': (project or self.project).pk, 'runs': ','.join(str(run.pk) for run in runs),
+        })
+
+    def pairwise_report(self, baseline, candidate):
+        response = self.report_response(baseline, candidate)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response['Content-Disposition'], 'attachment; filename="paired-experiment.json"')
+        pair, = response.json()['pairwise_api_comparison']
+        groups = pair['candidate_parent_comment']
+        self.assertEqual(set(groups), {'sent', 'requested_missing', 'not_requested', 'unknown'})
+        for metric in ('common_valid_n', 'scored_n', 'fixed', 'harmed', 'net_gain'):
+            values = [row[metric] for row in groups.values() if row[metric] is not None]
+            self.assertEqual(pair[metric], sum(values) if values else None, metric)
+        return pair
+
+    def assert_group(self, pair, group, common, scored, fixed=None, harmed=None, net_gain=None):
+        self.assertEqual(pair['candidate_parent_comment'][group], {
+            'common_valid_n': common, 'scored_n': scored, 'fixed': fixed, 'harmed': harmed, 'net_gain': net_gain,
+        })
 
     def test_youtube_job_stores_video_description_and_parent_context(self):
         self.source.metadata = {'custom': 'giữ lại'}
@@ -170,15 +197,180 @@ class YouTubeContextTests(TestCase):
         for key, expected in {'common_valid_n': 3, 'scored_n': 3, 'changed_count': 3, 'fixed': 2, 'harmed': 1, 'net_gain': 1, 'input_token_delta_pct': 100}.items():
             self.assertEqual(pairwise[key], expected, key)
         self.assertEqual([r['outcome'] for r in pairwise['sample_changes']], ['fixed', 'fixed', 'harmed'])
-        reverse = self.client.get('/api/studio/collaboration/report', {
-            'project': self.project.pk, 'runs': f'{on.pk},{off.pk}',
-        })
-        self.assertEqual(reverse.status_code, 200, reverse.content)
-        reverse_pairwise, = reverse.json()['pairwise_api_comparison']
+        reverse_pairwise = self.pairwise_report(on, off)
         self.assertEqual((reverse_pairwise['run_id_a'], reverse_pairwise['run_id_b']), (on.pk, off.pk))
         self.assertEqual((reverse_pairwise['fixed'], reverse_pairwise['harmed'], reverse_pairwise['net_gain']), (1, 2, -1))
+        self.assert_group(reverse_pairwise, 'not_requested', 3, 3, 1, 2, -1)
         self.assertFalse(Annotation.objects.exists())
         self.assertFalse(GoldAnnotation.objects.exists())
+
+    def test_report_parent_101_and_102_uses_frozen_prediction_after_metadata_changes(self):
+        self.references()
+        self.source.metadata = {'title': 'Tiêu đề lúc dự đoán'}
+        self.source.save(update_fields=['metadata'])
+        Comment.objects.filter(pk=102).update(context='')
+        off = self.start(comment_ids=[101, 102], use_context=False)
+        on = self.start(comment_ids=[101, 102], use_context=True)
+        self.execute(off, ['TOXIC', 'NON_TOXIC'])
+        predict = self.execute(on, ['NON_TOXIC', 'TOXIC'])
+        self.assertEqual([call.kwargs['prompt_context']['youtube_context'] for call in predict.call_args_list], [
+            {'video_title': 'Tiêu đề lúc dự đoán', 'parent_comment': 'Bình luận cha'},
+            {'video_title': 'Tiêu đề lúc dự đoán'},
+        ])
+        on.options['api_key'] = 'fixture-private-option'
+        on.save(update_fields=['options'])
+        pair = self.pairwise_report(off, on)
+        self.assertEqual(pair['context_config_a'], {
+            'use_context': False, 'context_fields': [], 'few_shot': False, 'prompt_version': PROMPT_VERSION,
+        })
+        self.assertEqual(pair['context_config_b'], {
+            'use_context': True, 'context_fields': list(VALID_CONTEXT_FIELDS), 'few_shot': False,
+            'prompt_version': CONTEXT_PROMPT_VERSION,
+        })
+        self.assert_group(pair, 'sent', 1, 1, 1, 0, 1)
+        self.assert_group(pair, 'requested_missing', 1, 1, 0, 1, -1)
+        self.assertEqual([(s['comment_id'], s['outcome']) for s in pair['sample_changes']], [(101, 'fixed'), (102, 'harmed')])
+        self.source.metadata = {'title': 'Tiêu đề mới', 'description': 'Mô tả mới'}
+        self.source.save(update_fields=['metadata'])
+        Comment.objects.filter(pk=101).update(context='', parent_external_id='')
+        Comment.objects.filter(pk=102).update(context='Câu cha bổ sung', parent_external_id='new-parent')
+        self.assertEqual(self.pairwise_report(off, on), pair)
+        for private_value in ('fixture-private-option', 'Tiêu đề lúc dự đoán', 'Bình luận cha', 'Câu cha bổ sung'):
+            self.assertNotIn(private_value, self.report_response(off, on).content.decode())
+
+    def test_report_parent_103_distinguishes_api_context_variants_and_reverse_order(self):
+        self.references()
+        parent = self.start(comment_ids=[103], use_context=True, context_fields=['parent_comment'])
+        video = self.start(comment_ids=[103], use_context=True, context_fields=['video_title', 'video_description'])
+        empty = self.start(comment_ids=[103], use_context=True, context_fields=[])
+        self.execute(parent, ['TOXIC'])
+        self.execute(video, ['NON_TOXIC'])
+        self.execute(empty, ['TOXIC'])
+        pair = self.pairwise_report(parent, video)
+        self.assertEqual((pair['condition_a'], pair['condition_b']), ('api-context', 'api-context'))
+        self.assertEqual((pair['run_id_a'], pair['run_id_b']), (parent.pk, video.pk))
+        self.assertEqual(pair['context_config_a']['context_fields'], ['parent_comment'])
+        self.assertEqual(pair['context_config_b']['context_fields'], ['video_title', 'video_description'])
+        self.assert_group(pair, 'not_requested', 1, 1, 1, 0, 1)
+        self.assertEqual(pair['sample_changes'][0]['comment_id'], 103)
+        reverse = self.pairwise_report(video, parent)
+        self.assertEqual((reverse['run_id_a'], reverse['run_id_b']), (video.pk, parent.pk))
+        self.assertEqual(reverse['context_config_a'], pair['context_config_b'])
+        self.assertEqual(reverse['context_config_b'], pair['context_config_a'])
+        self.assert_group(reverse, 'sent', 1, 1, 0, 1, -1)
+        pair = self.pairwise_report(parent, empty)
+        self.assertIs(pair['context_config_b']['use_context'], True)
+        self.assertEqual(pair['context_config_b']['context_fields'], [])
+        self.assert_group(pair, 'not_requested', 1, 1, 0, 0, 0)
+
+    def test_report_parent_104_legacy_missing_metadata_and_empty_snapshot(self):
+        comment = Comment.objects.create(pk=104, project=self.project, source=self.source, text='Bình luận cũ', context='Câu cha hiện tại')
+        ReferenceLabel.objects.create(comment=comment, label='NON_TOXIC', created_by=self.owner)
+        off = self.start(comment_ids=[104])
+        on = self.start(comment_ids=[104], use_context=True, context_fields=['parent_comment'])
+        self.execute(off, ['NON_TOXIC'])
+        self.execute(on, ['TOXIC'])
+        pair = on.pairs.get(comment_id=104)
+        pred = pair.api_prediction
+        pred.config_snapshot = {}
+        pred.save(update_fields=['config_snapshot'])
+        pair.branches['api'].pop('context_snapshot')
+        pair.save(update_fields=['branches'])
+        options = on.options
+        on.options = {'few_shot': False}
+        on.save(update_fields=['options'])
+        legacy = self.pairwise_report(off, on)
+        self.assertEqual(legacy['context_config_b'], {
+            'use_context': None, 'context_fields': None, 'few_shot': False, 'prompt_version': None,
+        })
+        self.assertEqual(legacy['sample_changes'][0]['comment_id'], 104)
+        self.assert_group(legacy, 'unknown', 1, 1, 0, 1, -1)
+        on.options = options
+        on.save(update_fields=['options'])
+        self.assert_group(self.pairwise_report(off, on), 'unknown', 1, 1, 0, 1, -1)
+        pair.branches['api']['context_snapshot'] = {}
+        pair.save(update_fields=['branches'])
+        self.assert_group(self.pairwise_report(off, on), 'requested_missing', 1, 1, 0, 1, -1)
+        pair.branches['api']['context_snapshot'] = {'parent_comment': 'Câu cha từ snapshot của pair'}
+        pair.save(update_fields=['branches'])
+        self.assert_group(self.pairwise_report(off, on), 'sent', 1, 1, 0, 1, -1)
+        pred.config_snapshot = {'context_snapshot': {}}
+        pred.save(update_fields=['config_snapshot'])
+        self.assert_group(self.pairwise_report(off, on), 'requested_missing', 1, 1, 0, 1, -1)
+
+    def test_report_parent_105_without_reference_has_null_scores(self):
+        Comment.objects.create(pk=105, project=self.project, source=self.source, text='Chưa có tham chiếu', context='Có câu cha')
+        off = self.start(comment_ids=[105])
+        on = self.start(comment_ids=[105], use_context=True)
+        self.execute(off, ['TOXIC'])
+        self.execute(on, ['NON_TOXIC'])
+        pair = self.pairwise_report(off, on)
+        self.assert_group(pair, 'sent', 1, 0)
+        self.assert_group(pair, 'requested_missing', 0, 0)
+        self.assertEqual([(s['comment_id'], s['reference_label'], s['outcome']) for s in pair['sample_changes']],
+                         [(105, None, 'unreferenced')])
+
+    def test_report_parent_groups_exclude_api_errors_different_hashes_and_identical_text_other_ids(self):
+        self.references()
+        for key in (106, 107):
+            Comment.objects.create(pk=key, project=self.project, source=self.source, text='Cùng chữ', context='Cùng cha',
+                                   external_id=f'fixture-{key}', digest=f'fixture-{key}')
+        off = self.start(comment_ids=[101, 102, 103, 106])
+        on = self.start(comment_ids=[101, 102, 103, 107], use_context=True)
+        self.execute(off, ['TOXIC'] * 4)
+        self.execute(on, ['NON_TOXIC', 'NON_TOXIC', ValueError('Lỗi API fixture'), 'NON_TOXIC'])
+        self.assertEqual(off.pairs.get(comment_id=106).text_hash, on.pairs.get(comment_id=107).text_hash)
+        on.pairs.filter(comment_id=102).update(text_hash='different-frozen-hash')
+        self.assertEqual(on.pairs.get(comment_id=103).branches['api']['state'], 'error')
+        pair = self.pairwise_report(off, on)
+        self.assert_group(pair, 'sent', 1, 1, 1, 0, 1)
+        self.assertEqual([s['comment_id'] for s in pair['sample_changes']], [101])
+        self.assertEqual((pair['input_tokens_a'], pair['input_tokens_b']), (10, 20))
+
+    def test_report_does_not_use_rebuilt_resume_context_for_copied_prediction(self):
+        run = self.start(comment_ids=[101], use_context=True, context_fields=['parent_comment'])
+        self.execute(run, ['NON_TOXIC'])
+        original = run.pairs.get()
+        Prediction.objects.filter(pk=original.api_prediction_id).update(config_snapshot={})
+        original.branches['api'].pop('context_snapshot')
+        original.save(update_fields=['branches'])
+        run.model_config = {'id': 1}
+        run.save(update_fields=['model_config'])
+        Job.objects.filter(pk=run.llm_job_id).update(status='failed')
+        resumed = resume_run(run.pk, self.owner, {'source_id': self.source.pk, 'branches': ['local']})
+        copied = resumed.pairs.get()
+        self.assertEqual(copied.api_prediction_id, original.api_prediction_id)
+        self.assertIn('parent_comment', copied.branches['api']['context_snapshot'])
+        self.assert_group(self.pairwise_report(run, resumed), 'unknown', 1, 0)
+
+    def test_report_keeps_project_manager_and_blind_access_rules(self):
+        off = self.start(comment_ids=[101])
+        on = self.start(comment_ids=[101], use_context=True)
+        self.execute(off, ['TOXIC'])
+        self.execute(on, ['NON_TOXIC'])
+        pair = self.pairwise_report(off, on)
+        self.assert_group(pair, 'sent', 1, 0)
+        other_project = Project.objects.create(name='Other fixture project', owner=self.owner)
+        self.assertEqual(self.report_response(off, on, project=other_project).status_code, 404)
+        Membership.objects.create(project=other_project, user=self.owner, role='manager')
+        self.assertEqual(self.report_response(off, on, project=other_project).status_code, 400)
+        member = User.objects.create_user(username='fixture-reviewer')
+        Membership.objects.create(project=self.project, user=member, role='annotator')
+        self.client.force_login(member)
+        self.assertEqual(self.report_response(off, on).status_code, 403)
+        self.client.force_login(self.owner)
+        decision = PairDecision.objects.create(pair=on.pairs.get(), user=self.owner, schema=on.schema, status='blind')
+        self.assertEqual(self.report_response(off, on).status_code, 403)
+        decision.status = 'preliminary'
+        decision.save(update_fields=['status'])
+        self.assertEqual(self.report_response(off, on).status_code, 403)
+        decision.delete()
+        review = ReviewRun.objects.create(project=self.project)
+        task = ReviewTask.objects.create(run=review, reviewer=self.owner, comment=self.comments[0], state='claimed')
+        self.assertEqual(self.report_response(off, on).status_code, 403)
+        task.state = 'complete'
+        task.save(update_fields=['state'])
+        self.assertEqual(self.pairwise_report(off, on), pair)
 
     def test_resume_preserves_frozen_context_after_source_changes(self):
         on = self.start(use_context=True, context_fields=['video_title', 'parent_comment'])

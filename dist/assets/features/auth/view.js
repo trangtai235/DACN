@@ -1,4 +1,4 @@
-import {icon} from '../../core/icons.js?v=beb043bb691d';
+import {icon} from '../../core/icons.js?v=528250eb397e';
 
 export const authText = {
  vi: {

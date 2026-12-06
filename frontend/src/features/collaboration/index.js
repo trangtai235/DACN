@@ -10,12 +10,15 @@ import {administration} from './administration.js';
 let data={},rows=[],runId='',current=null,inspection=null,projectId=null,queueFilter='all',scopeId='';
 let labelCatalog={labels:[]},pairDraft=null,restorePairId=null,requestSequence=0,predictionRefreshing=false;
 const translationTasks=new Map();
-const names={pending:'Đang chạy',queued:'Chờ chạy',interrupted:'Đã dừng tạo gợi ý',agreement:'Hai model đồng thuận',disagreement:'Hai model bất đồng',partial_error:'Thiếu/lỗi nhánh',incompatible:'Local không tương thích',stale:'Phiên bản cũ'};
+const names={pending:'Đang chạy',queued:'Chờ chạy',interrupted:'Đã dừng tạo gợi ý',agreement:'Hai mô hình đồng thuận',disagreement:'Hai mô hình bất đồng',partial_error:'Thiếu/lỗi nhánh',incompatible:'Local không tương thích',stale:'Phiên bản cũ'};
 const humanStatus={confirmed:'Đã xác nhận',draft:'Chưa xác nhận',blind:'Đang chọn độc lập',preliminary:'Đã lưu lựa chọn',escalated:'Chờ phân xử',resolved:'Đã phân xử',needs_context:'Cần ngữ cảnh',undecidable:'Không thể quyết định',skipped:'Đã bỏ qua'};
 const reviewStatus={awaiting_review:'Chờ người duyệt',awaiting_adjudication:'Cần phân xử',reviewed:'Đã có nhãn người',adjudicated:'Đã phân xử'};
 const choices=labels=>[['','— Chọn nhãn —'],...labels.filter(l=>l.enabled!==false).map(l=>[l.key,l.name])];
 const form=()=>document.querySelector('form[data-submit="collaboration:decision"]');
 const locked=()=>state.workspace.preferences.locked||state.workspace.preferences.archived;
+const needsReview=row=>row.review_state==='awaiting_review'&&row.state!=='stale'&&!['confirmed','skipped','needs_context','undecidable'].includes(row.mine?.status);
+const priorityDisagreement=row=>row.state==='disagreement'&&needsReview(row);
+const orderedQueue=()=>[...rows].sort((a,b)=>Number(priorityDisagreement(b))-Number(priorityDisagreement(a)));
 const viewState=()=>writeDraft(scopeDraftKind('pair-view',scopeId),{run_id:runId,queue_filter:queueFilter});
 function defaultDraft(c){return {pair_id:c.id,run_id:runId,source_id:c.source_id,text:c.text,selected_label:c.mine.label||c.mine.preliminary_label||'',note:c.mine.note||'',action:c.requires_preliminary?'preliminary':'confirm',spans:structuredClone(c.my_spans||[]),picked:[],last_pick:null,revision:c.mine.revision,annotation_revision:c.annotation_revision,queue_filter:queueFilter,open:true};}
 export async function load(){
@@ -44,22 +47,49 @@ export function render(){
  return `<div class="workspace-focused">${title}<div id="hitl-progress">${progressMarkup()}</div>`+
  (state.workspace.project.is_demo?'<p class="hitl-demo-notice">Dữ liệu minh họa · Không phải kết quả thực nghiệm.</p>':'')+
  `<div id="hitl-workspace-slot">${current&&pairDraft?workspace(current,pairDraft,labelCatalog.labels,state.workspace.preferences,workspacePosition()):empty(rows.length?'Đang mở bình luận…':'Chưa có lượt hỗ trợ gán nhãn','Tạo lượt hỗ trợ hoặc mở Gán nhãn thủ công để bắt đầu mà chưa cần model/API.','<a class="btn" href="#manual-annotation">Gán nhãn thủ công</a>')}</div>`+
- `<details class="annotation-extra hitl-queue"><summary>Hàng đợi người duyệt · ${rows.length} bình luận</summary><div id="hitl-queue-body">${humanQueue()}</div></details>`+
+ `<details class="annotation-extra hitl-queue"><summary>Hàng đợi người duyệt · ${rows.length} bình luận <span id="hitl-queue-priority" class="hitl-priority-count">${priorityCount()}</span></summary><div id="hitl-queue-body">${humanQueue()}</div></details>`+
  `<details class="annotation-extra hitl-administration"><summary>Cấu hình, phản hồi và báo cáo</summary>${administration(data,runId)}</details></div>`;
 }
-function workspacePosition(){return {index:rows.findIndex(r=>r.id===current?.id)+1,total:rows.length,can_manage:state.workspace.project.can_manage};}
+function workspacePosition(){return {index:orderedQueue().findIndex(r=>r.id===current?.id)+1,total:rows.length,can_manage:state.workspace.project.can_manage};}
 function progressMarkup(){
  const count=rows.filter(r=>r.mine?.status==='confirmed').length;
  return `<div class="hitl-progress-rail"><div class="hitl-progress-count"><b>${count}<span> / ${rows.length}</span></b><span>đã xác nhận</span></div><progress value="${count}" max="${Math.max(1,rows.length)}" aria-label="Tiến độ duyệt nhãn"></progress>
  <details class="hitl-run-options"><summary>Lượt hỗ trợ ${runId?'#'+esc(runId):''}</summary><div class="hitl-run-controls"><label for="paired-run">Chọn lượt</label><select id="paired-run">${(data.runs||[]).map(r=>`<option value="${r.id}" ${String(runId)===String(r.id)?'selected':''}>#${r.id} · ${r.count} mẫu (${r.options?.use_context?'Có ngữ cảnh':'Không ngữ cảnh'})</option>`).join('')}</select>${btn('Tải tiến độ','collaboration:reload','sm')}${state.workspace.project.can_manage?btn('Tạo lượt hỗ trợ gán nhãn','collaboration:start','sm'):''}</div></details></div>`;
 }
+function priorityCount(){
+ const count=rows.filter(priorityDisagreement).length;
+ return count?`${count} bất đồng chờ duyệt`:'';
+}
 function humanQueue(){
- const filtered=rows.filter(r=>queueFilter==='all'||(queueFilter==='mine'?r.mine?.status==='confirmed':r.review_state===queueFilter));
- return `<div class="hitl-queue-toolbar"><label for="human-queue-filter">Lọc hàng đợi</label><select id="human-queue-filter">${[['all','Tất cả'],['awaiting_review','Chờ người duyệt'],['awaiting_adjudication','Cần phân xử'],['mine','Tôi đã xác nhận']].map(([v,n])=>`<option value="${v}" ${v===queueFilter?'selected':''}>${n}</option>`).join('')}</select></div><div class="table-wrap"><table><thead><tr><th>Bình luận</th><th>Gợi ý máy</th><th>Người duyệt</th><th>Thao tác</th></tr></thead><tbody>${filtered.map(r=>`<tr ${current?.id===r.id?'aria-current="true"':''}><td>${esc(r.text)}</td><td>${esc(names[r.state]||r.state)}</td><td><b>${esc(reviewStatus[r.review_state])}</b><p>${esc(humanStatus[r.mine?.status]||'Bạn chưa quyết định')}</p>${r.feedback_approved?'<small>Đã duyệt dùng làm phản hồi</small>':''}</td><td><div class="table-actions">${btn('Duyệt / sửa nhãn','collaboration:open','sm','',`data-id="${r.id}"`)}${state.workspace.project.can_manage?btn('Xem nhãn người & duyệt phản hồi','collaboration:inspect','sm','',`data-id="${r.id}"`):''}${r.escalated&&r.can_adjudicate?btn('Phân xử','collaboration:gold','sm','',`data-id="${r.id}"`):''}</div></td></tr>`).join('')||'<tr><td colspan="4">Không có mẫu trong bộ lọc này.</td></tr>'}</tbody></table></div>`;
+ const filtered=orderedQueue().filter(row=>{
+  if(queueFilter==='all')return true;
+  if(queueFilter==='disagreement')return priorityDisagreement(row);
+  if(queueFilter==='mine')return row.mine?.status==='confirmed';
+  return row.review_state===queueFilter;
+ });
+ return `<div class="hitl-queue-toolbar"><label for="human-queue-filter">Lọc hàng đợi</label><select id="human-queue-filter">${[['all','Tất cả'],['disagreement','Bất đồng chờ duyệt'],['awaiting_review','Chờ người duyệt'],['awaiting_adjudication','Cần phân xử'],['mine','Tôi đã xác nhận']].map(([v,n])=>`<option value="${v}" ${v===queueFilter?'selected':''}>${n}</option>`).join('')}</select></div><div class="table-wrap"><table><thead><tr><th>Bình luận</th><th>Gợi ý máy</th><th>Người duyệt</th><th>Thao tác</th></tr></thead><tbody>${filtered.map(r=>`<tr ${current?.id===r.id?'aria-current="true"':''}><td>${esc(r.text)}</td><td>${priorityDisagreement(r)?`<strong class="hitl-priority-count">${names.disagreement}</strong>`:esc(names[r.state]||r.state)}</td><td><b>${esc(reviewStatus[r.review_state])}</b><p>${esc(humanStatus[r.mine?.status]||'Bạn chưa quyết định')}</p>${r.feedback_approved?'<small>Đã duyệt dùng làm phản hồi</small>':''}</td><td><div class="table-actions">${btn('Duyệt / sửa nhãn','collaboration:open','sm','',`data-id="${r.id}"`)}${state.workspace.project.can_manage?btn('Xem nhãn người & duyệt phản hồi','collaboration:inspect','sm','',`data-id="${r.id}"`):''}${r.escalated&&r.can_adjudicate?btn('Phân xử','collaboration:gold','sm','',`data-id="${r.id}"`):''}</div></td></tr>`).join('')||'<tr><td colspan="4">Không có mẫu trong bộ lọc này.</td></tr>'}</tbody></table></div>`;
+}
+function drawQueue(){
+ const queue=document.querySelector('#hitl-queue-body'),priority=document.querySelector('#hitl-queue-priority');
+ const filterFocused=document.activeElement?.id==='human-queue-filter';
+ if(queue)queue.innerHTML=humanQueue();
+ if(priority)priority.textContent=priorityCount();
+ if(filterFocused)document.querySelector('#human-queue-filter')?.focus();
+ const position=document.querySelector('.hitl-position');
+ if(position&&current){
+  const {index,total}=workspacePosition();position.textContent=`Mẫu ${index} / ${total}`;
+  const previous=document.querySelector('[data-action="collaboration:previous"]');
+  if(previous)previous.disabled=index<=1||(['blind','preliminary'].includes(current.mine.status)&&!current.mine.exposed_at);
+ }
 }
 function humanDecisions(c,approval=true){return c.decisions.map(d=>`<article class="review-run"><b>${esc(d.user_name||'Người gán #'+d.user_id)}</b><p>${esc(humanStatus[d.status]||d.status)} · ${esc((d.schema_snapshot?.labels||c.schema.labels).find(l=>l.key===d.label)?.name||d.label||'Chưa có nhãn cuối')}</p><p>${esc(d.note||'')}</p>${approval&&d.status==='confirmed'?d.approved?'<small>Đã duyệt làm phản hồi</small>':btn('Duyệt phản hồi này','collaboration:approve','sm','',`data-id="${d.id}"`):''}</article>`).join('')||'<p>Chưa có quyết định của con người.</p>';}
-export async function afterRender(){const id=data.blind?(data.blind_pairs.includes(restorePairId)?restorePairId:data.blind_pairs[0]):restorePairId||current?.id||rows.find(r=>r.review_state==='awaiting_review'&&r.state!=='stale'&&!['confirmed','skipped','needs_context','undecidable'].includes(r.mine?.status))?.id||rows[0]?.id;restorePairId=null;if(id)await openPair(id,false);}
-export function persistDraft(){const f=form();if(!f||!current?.mine||!pairDraft)return;Object.assign(pairDraft,{selected_label:f.elements.label.value,note:f.elements.note.value,action:f.elements.action.value,tools_open:Boolean(f.querySelector('.hitl-tools')?.open),queue_filter:queueFilter,open:true});writeDraft(scopeDraftKind('pair',scopeId),pairDraft);writeDraft('pair-'+current.id,pairDraft);}
+export async function afterRender(){const id=data.blind?(data.blind_pairs.includes(restorePairId)?restorePairId:data.blind_pairs[0]):restorePairId||current?.id||orderedQueue().find(needsReview)?.id||rows[0]?.id;restorePairId=null;if(id)await openPair(id,false);}
+export function persistDraft(){
+ const f=form();if(!f||!current?.mine||!pairDraft)return;
+ const contextOpen=Object.fromEntries([...document.querySelectorAll('#hitl-workspace-slot [data-comment-context]')].map(el=>[el.dataset.commentContext,el.open]));
+ Object.assign(pairDraft,{selected_label:f.elements.label.value,note:f.elements.note.value,action:f.elements.action.value,tools_open:Boolean(f.querySelector('.hitl-tools')?.open),context_open:contextOpen,queue_filter:queueFilter,open:true});
+ writeDraft(scopeDraftKind('pair',scopeId),pairDraft);writeDraft('pair-'+current.id,pairDraft);
+}
 export async function beforeLeave(route){persistDraft();viewState();rememberWorkspace(state.route==='collaboration'?'collaboration':'human-review');if(!['collaboration','human-review'].includes(route))await decisionClock('pause').catch(()=>{});}
 async function openPair(id,preserve=true){
  if(preserve)persistDraft();
@@ -77,10 +107,15 @@ async function openPair(id,preserve=true){
  if(canExposePredictions(value))value=await exposePredictions(id);
  const catalog=await api('studio/labels'+projectQuery());
  if(sequence!==requestSequence)return;
+ const showContext=current?.id===value.id&&!current.revealed&&value.revealed&&value.state==='disagreement';
  current=value;labelCatalog=catalog;state.workspace.labels=catalog.labels;
  const pointer=readDraft(scopeDraftKind('pair',scopeId)),saved=pointer?.pair_id===current.id?pointer:readDraft('pair-'+current.id);
  pairDraft=saved&&saved.text===current.text?{...defaultDraft(current),...saved}:defaultDraft(current);
+ if(showContext)delete pairDraft.context_open;
  if(current.requires_preliminary&&pairDraft.action==='confirm')pairDraft.action='preliminary';if(!current.requires_preliminary&&pairDraft.action==='preliminary')pairDraft.action='confirm';drawPair();persistDraft();
+ const queue=document.querySelector('#hitl-queue-body');
+ queue?.querySelector('tr[aria-current="true"]')?.removeAttribute('aria-current');
+ queue?.querySelector(`[data-action="collaboration:open"][data-id="${current.id}"]`)?.closest('tr')?.setAttribute('aria-current','true');
  if(data.blind&&value.revealed){await refresh();return;}
  if(pairDraft.translation?.status==='running')startTranslation(true);
 }
@@ -120,10 +155,22 @@ async function refreshPredictions(manual=false){
   if(sequence!==requestSequence||current?.id!==id||scopeId!==scope||(!manual&&state.busy))return;
   if(canExposePredictions(value))value=await exposePredictions(id);
   if(sequence!==requestSequence||current?.id!==id||scopeId!==scope||(!manual&&state.busy)||!['human-review','collaboration'].includes(state.route))return;
-  persistDraft();const phaseChanged=current.requires_preliminary!==value.requires_preliminary;current=value;
-  if(phaseChanged){if(value.requires_preliminary)pairDraft.action='preliminary';else if(pairDraft.action==='preliminary')pairDraft.action='confirm';drawPair();persistDraft();}
-  else{const slot=document.querySelector('.hitl-suggestions');if(slot)slot.outerHTML=suggestion(current,labelCatalog.labels,locked(),state.workspace.project.can_manage);}
-  const row=rows.find(r=>r.id===id);if(row)row.state=value.state;
+  persistDraft();const phaseChanged=current.requires_preliminary!==value.requires_preliminary;
+  const showContext=value.revealed&&value.state==='disagreement'&&!(current.revealed&&current.state==='disagreement');
+  current=value;
+  const row=rows.find(r=>r.id===id),queueChanged=row&&row.state!==value.state;
+  if(queueChanged){row.state=value.state;drawQueue();}
+  if(showContext)delete pairDraft.context_open;
+  if(phaseChanged){if(value.requires_preliminary)pairDraft.action='preliminary';else if(pairDraft.action==='preliminary')pairDraft.action='confirm';}
+  if(phaseChanged){drawPair();persistDraft();}
+  else{
+   const slot=document.querySelector('.hitl-suggestions');if(slot)slot.outerHTML=suggestion(current,labelCatalog.labels,locked(),state.workspace.project.can_manage);
+   if(showContext){
+    const key=current.context?.trim()?'parent':'video',context=document.querySelector(`#hitl-workspace-slot [data-comment-context="${key}"]`);
+    if(context)context.open=true;
+    persistDraft();
+   }
+  }
   if(manual)toast('Đã cập nhật trạng thái và gợi ý.');
  }finally{predictionRefreshing=false;}
 }
@@ -131,7 +178,13 @@ setInterval(()=>{if(!DEMO&&['human-review','collaboration'].includes(state.route
 async function decisionClock(action){const c=current;if(!c||!['blind','draft','preliminary'].includes(c.mine?.status))return;const response=await api(`studio/collaboration/pairs/${c.id}/clock`,{action,source_id:scopeId||null});c.clock=response.clock;}
 setInterval(()=>{if(!DEMO&&['collaboration','human-review'].includes(state.route)&&current?.clock?.state==='active'&&!state.busy&&!document.hidden&&form())decisionClock('heartbeat').catch(()=>{});},10000);
 document.addEventListener('visibilitychange',()=>{if(['collaboration','human-review'].includes(state.route)&&form()){persistDraft();decisionClock(document.hidden?'pause':'resume').catch(()=>{});}});
-async function adjacent(direction=1,eligible=false){const candidates=rows.length?rows:(data.blind_pairs||[]).map(id=>({id})),index=candidates.findIndex(r=>r.id===current?.id);const ordered=direction>0?[...candidates.slice(index+1),...candidates.slice(0,index)]:candidates.slice(0,index).reverse();const next=ordered.find(r=>!eligible||(r.review_state==='awaiting_review'&&r.state!=='stale'&&!['confirmed','skipped','needs_context','undecidable'].includes(r.mine?.status)));if(next)await openPair(next.id);else toast('Không còn mẫu phù hợp. Bạn có thể chọn lại trong hàng đợi.');}
+async function adjacent(direction=1,eligible=false){
+ const candidates=rows.length?orderedQueue():(data.blind_pairs||[]).map(id=>({id}));
+ const index=candidates.findIndex(r=>r.id===current?.id);
+ const ordered=direction>0?[...candidates.slice(index+1),...candidates.slice(0,Math.max(index,0))]:candidates.slice(0,Math.max(index,0)).reverse();
+ const next=eligible?ordered.find(priorityDisagreement)||ordered.find(needsReview):ordered[0];
+ if(next)await openPair(next.id);else toast('Không còn mẫu phù hợp. Bạn có thể chọn lại trong hàng đợi.');
+}
 export async function action(name,el,event){
  const project=state.workspace.project.id;
  if(name==='translate'){persistDraft();startTranslation();return;}
@@ -144,6 +197,11 @@ export async function action(name,el,event){
  if(name==='guide'){modal('Hướng dẫn gán nhãn',`<p>${esc(state.workspace.preferences.guidelines||current?.human_schema?.guidelines||'Chọn nhãn theo quy tắc của dự án.')}</p>${labelCatalog.labels.filter(l=>l.enabled).map(l=>`<p><b>${esc(l.name)}</b>: ${esc(l.description)}. ${esc(l.exclusions||'')}</p>`).join('')}<p>Bấm nhãn hoặc Dùng gợi ý sẽ lưu ngay và chuyển mẫu sau khi lưu thành công. Thêm ghi chú/cụm từ trước khi chọn nhãn. Khi bất đồng, xem nhãn Local và API rồi chọn nhãn cuối; hệ thống ghi nhận lượt có hỗ trợ máy. Nhãn mới không tự được model hỗ trợ. Phím 1–9: chọn và lưu nhãn; Enter: lưu; Shift + Enter: lưu và tiếp tục.</p>`);return;}
  if(name==='next'||name==='previous'){await adjacent(name==='next'?1:-1);return;}
  if(name==='open'){await openPair(el.dataset.id);document.querySelector('#hitl-workspace-slot')?.scrollIntoView({block:'start'});return;}
+ if(name==='needsContext'){
+  if(!current?.revealed||locked())return;
+  persistDraft();pairDraft.action='needs_context';pairDraft.tools_open=true;drawPair();persistDraft();
+  document.querySelector('#hitl-decision-action')?.focus();return;
+ }
  if(name==='skip'){if(!current||locked())return;persistDraft();form().elements.action.value='skip';persistDraft();await submit('decision',form(),{submitter:{dataset:{intent:'next'}}});return;}
  if(['sentence','token','addSpan','removeSpan','clearPick','useLocal','useApi','useConsensus'].includes(name)){
   if(!current||locked())return;persistDraft();
@@ -197,7 +255,7 @@ export async function submit(name,f,event){
   if(v.action==='preliminary'){Object.assign(pairDraft,{spans:editing.spans,picked:editing.picked,last_pick:editing.last_pick});drawPair();persistDraft();}
   const unexposedBlind=['blind','preliminary'].includes(current.mine.status)&&!current.mine.exposed_at;
   if(!unexposedBlind){if(data.blind)await refresh();else rows=await fetchRows();}
-  const queue=document.querySelector('#hitl-queue-body');if(queue)queue.innerHTML=humanQueue();
+  drawQueue();
   const progress=document.querySelector('#hitl-progress');if(progress)progress.innerHTML=progressMarkup();
   if(event?.submitter?.dataset.intent==='next'&&v.action!=='preliminary')await adjacent(1,true);
   toast(v.action==='preliminary'?'Đã lưu nhãn độc lập. Bạn có thể mở hai gợi ý.':'Đã lưu quyết định.');return;
@@ -209,7 +267,7 @@ export async function submit(name,f,event){
 }
 export async function change(e){
  if(e.target.id==='annotation-source-scope'){if(state.busy){e.target.value=annotationSourceId();return;}state.busy=true;try{persistDraft();await decisionClock('pause').catch(()=>{});selectAnnotationSource(e.target.value);current=null;pairDraft=null;await refresh();}finally{state.busy=false;}return;}
- if(e.target.id==='human-queue-filter'){persistDraft();queueFilter=e.target.value;viewState();if(pairDraft){pairDraft.queue_filter=queueFilter;writeDraft(scopeDraftKind('pair',scopeId),pairDraft);}document.querySelector('#hitl-queue-body').innerHTML=humanQueue();}
+ if(e.target.id==='human-queue-filter'){persistDraft();queueFilter=e.target.value;viewState();if(pairDraft){pairDraft.queue_filter=queueFilter;writeDraft(scopeDraftKind('pair',scopeId),pairDraft);}drawQueue();}
  if(e.target.id==='paired-run'){persistDraft();if(current&&['blind','preliminary'].includes(current.mine.status)&&!current.mine.exposed_at){e.target.value=runId;toast('Hoàn tất hoặc bỏ qua mẫu độc lập trước khi đổi lượt.');return;}await decisionClock('pause').catch(()=>{});clearDraft(scopeDraftKind('pair',scopeId));runId=e.target.value;current=null;pairDraft=null;viewState();await refresh();}
 }
 export function keyboard(e){if(!current||!form())return;if(/^[1-9]$/.test(e.key)){const l=labelCatalog.labels.filter(l=>l.enabled)[Number(e.key)-1];if(l)[...document.querySelectorAll('[data-action="collaboration:sentence"]')].find(b=>b.dataset.label===l.key)?.click();}if(e.key==='Enter'){e.preventDefault();form().querySelector(`[type="submit"][data-intent="${e.shiftKey?'next':'stay'}"]:not(:disabled)`)?.click();}}

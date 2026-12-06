@@ -25,7 +25,7 @@ export function suggestion(c,labels,locked,canManage=false){
   interrupted:'Lượt tạo gợi ý đã dừng. Model hiện không chạy.',
   partial_error:ready.length?'Đã có gợi ý '+ready.join(' và ')+'. Chưa đủ hai kết quả để kết luận đồng thuận.':'Chưa có kết quả hợp lệ từ mô hình.',
   incompatible:'Model chưa hỗ trợ bộ nhãn hiện tại.',
-  disagreement:'Hai mô hình chọn nhãn khác nhau. Bạn quyết định nhãn cuối.'
+  disagreement:'Bạn quyết định nhãn cuối.'
  };
  let body='';
  if(consensus){
@@ -34,7 +34,8 @@ export function suggestion(c,labels,locked,canManage=false){
  }else if(c.requires_preliminary){
   body=`<div class="hitl-suggestion-line">${icon('eye',16)}<span>Hai mô hình bất đồng. Chọn nhãn độc lập trước khi xem gợi ý.</span></div>`;
  }else{
-  body=`<div class="hitl-suggestion-line ${c.state==='disagreement'?'hitl-disagreement':''}" ${c.state==='disagreement'?'role="status"':''}>${icon('info',16)}<span>${c.state==='disagreement'?'<b>Hai mô hình không đồng thuận.</b> ':''}${messages[c.state]||'Chưa có gợi ý đồng thuận.'}</span>${canResume?button('Tiếp tục tạo gợi ý','resumePredictions','','sm'):''}${['pending','queued'].includes(c.state)?button('Tải gợi ý','refreshSuggestions','','sm'):!c.revealed&&ready.length?button('Xem gợi ý','expose','','sm'):''}</div>`;
+  const disagreement=c.state==='disagreement';
+  body=`<div class="hitl-suggestion-line ${disagreement?'hitl-disagreement':''}" ${disagreement?'role="status"':''}>${icon('info',16)}<span>${disagreement?'<b>Hai mô hình không đồng thuận.</b> ':''}${messages[c.state]||'Chưa có gợi ý đồng thuận.'}</span>${disagreement&&c.revealed&&!locked?button('Cần thêm ngữ cảnh','needsContext','','sm'):''}${canResume?button('Tiếp tục tạo gợi ý','resumePredictions','','sm'):''}${['pending','queued'].includes(c.state)?button('Tải gợi ý','refreshSuggestions','','sm'):!c.revealed&&ready.length?button('Xem gợi ý','expose','','sm'):''}</div>`;
   if(!c.revealed&&Object.keys(statuses).length)body+=`<div class="hitl-branch-status">${Object.entries(statuses).map(([key,s])=>`<span title="${esc(s.message)}">${key==='local'?'Local':'LLM API'} · ${esc({queued:'Chờ chạy',running:'Đang chạy',interrupted:'Đã dừng',error:'Lỗi',paused:'Chưa chạy',missing:'Chưa cấu hình',incompatible:'Không tương thích',complete:'Đã có kết quả'}[s.state]||s.state)}</span>`).join('')}</div>`;
  }
  if(c.revealed){
@@ -73,11 +74,13 @@ export function workspace(c,draft,labels,preferences,position={}){
  const locked=preferences.locked||preferences.archived,active=labels.filter(l=>l.enabled);
  const invalid=(draft.selected_label&&!active.some(l=>l.key===draft.selected_label))||draft.spans.some(s=>!active.some(l=>l.key===s.label));
  const independent=['blind','preliminary'].includes(c.mine.status)&&!c.mine.exposed_at;
+ const showContext=c.revealed&&c.state==='disagreement';
+ const contextOpen=draft.context_open??{parent:showContext,video:showContext&&!c.context?.trim()};
  const status={confirmed:'Đã lưu',preliminary:'Đã chọn độc lập',blind:'Chọn độc lập',skipped:'Đã bỏ qua',escalated:'Chờ phân xử',needs_context:'Cần ngữ cảnh',undecidable:'Chưa thể quyết định',resolved:'Đã phân xử'}[c.mine.status]||'Chưa gán nhãn';
  return `<div class="annotation-layout hitl-annotation"><section class="panel annotation-panel">
  <div class="panel-head"><div><h2>Bình luận #${c.comment_id}</h2>${position.total?`<span class="hitl-position">Mẫu ${position.index} / ${position.total}</span>`:''}</div><span class="count-pill ${c.mine.status==='confirmed'?'hitl-saved':''}">${esc(status)}</span></div>
  <div class="annotation-body">${locked?'<p class="info-banner">Dự án đã khóa. Quản lý cần mở khóa trước khi lưu.</p>':''}
- ${commentCard(c,{compact:true,translation:translationView(draft.translation)})}${suggestion(c,labels,locked,position.can_manage)}
+ ${commentCard(c,{compact:true,translation:translationView(draft.translation),contextOpen})}${suggestion(c,labels,locked,position.can_manage)}
  <form data-submit="collaboration:decision"><fieldset ${locked?'disabled':''} class="hitl-fields"><input type="hidden" name="label" value="${esc(draft.selected_label)}">
  <div class="hitl-label-heading"><label>Chọn nhãn</label><span>${c.requires_preliminary?'Lưu lựa chọn độc lập':'Bấm để lưu & chuyển tiếp'}</span></div>
  ${invalid?'<p class="info-banner" role="alert">Nhãn trong bản nháp đã ngừng dùng. Chọn nhãn đang dùng hoặc sửa cụm từ trước khi lưu.</p>':''}

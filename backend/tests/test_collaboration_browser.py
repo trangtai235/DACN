@@ -15,6 +15,8 @@ from django.test import Client, override_settings
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from core.models import Project,Source,Comment
 from integrations.models import ProviderConnection
+from studio.models import PredictionPair
+from studio.services.adaptation import text_hash
 from studio.services.projects import ensure
 
 
@@ -32,6 +34,16 @@ class CollaborationBrowserTests(StaticLiveServerTestCase):
                 client=Client();client.force_login(user);sessions[role]=client.cookies['sessionid'].value
             call_command('seed_collaboration_demo',owner='browser-owner',reviewer='browser-reviewer',judge='browser-judge',stdout=StringIO())
             project=Project.objects.get(owner__username='browser-owner')
+            disagreement = project.comments.select_related('source').get(text__contains='[bất đồng]')
+            disagreement.context = 'Câu cha giả lập để người duyệt đọc'
+            disagreement.save(update_fields=['context'])
+            video = disagreement.source
+            video.kind = 'youtube'
+            video.metadata = {**video.metadata, 'title': 'Tiêu đề video thử nghiệm'}
+            video.save(update_fields=['kind', 'metadata'])
+            PredictionPair.objects.filter(comment=disagreement).update(
+                context=disagreement.context, text_hash=text_hash(disagreement.text, disagreement.context),
+            )
             provider=ProviderConnection.objects.create(project=project,name='Mock translation',kind='openai_compatible',base_url='https://api.openai.com/v1',model='fixture')
             prefs=ensure(project);prefs.active_connection=provider;prefs.save()
             source=Source.objects.create(project=project,name='Manual human fixture')

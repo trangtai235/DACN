@@ -1,7 +1,7 @@
-import {authMarkup} from './view.js?v=beb043bb691d';
-import {state,DEMO,T} from '../../core/state.js?v=beb043bb691d';
-import {api} from '../../core/api.js?v=beb043bb691d';
-import {toast} from '../../core/ui.js?v=beb043bb691d';
+import {authMarkup} from './view.js?v=528250eb397e';
+import {state,DEMO,T} from '../../core/state.js?v=528250eb397e';
+import {api} from '../../core/api.js?v=528250eb397e';
+import {toast} from '../../core/ui.js?v=528250eb397e';
 export function render(view='login'){
  document.body.classList.add('is-auth');
  document.documentElement.lang=state.language;
