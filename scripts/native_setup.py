@@ -19,11 +19,12 @@ def write_env(values):
     try:TARGET.chmod(0o600)
     except OSError:pass
 
-def configure():
+def configure(quiet=False):
     prior_path=TARGET if TARGET.exists() else TARGET.with_suffix('.local.backup') if TARGET.with_suffix('.local.backup').exists() else ROOT/'.env'
     prior=dict(dotenv_values(prior_path))
     if TARGET.exists():
-        print('Da co .env.local. Giu cau hinh va kiem tra ket noi; dung --configure de doi.')
+        if not quiet:
+            print('Da co .env.local. Giu cau hinh va kiem tra ket noi; dung --configure de doi.')
         return prior
     print('\nTHIET LAP LOCAL — PostgreSQL 15-18, khong Docker/Redis/WSL')
     print('Can cai PostgreSQL 15-18 va khoi dong service truoc. Admin password chi dung trong lan thiet lap nay.')

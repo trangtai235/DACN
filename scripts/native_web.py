@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import socket
 import subprocess
 import time
 from urllib.error import URLError
@@ -44,8 +45,8 @@ def find_browser(explicit=None):
     raise RuntimeError('Can cai Microsoft Edge hoac Google Chrome de mo cua so AnnotaFlow.')
 
 
-def _json(url):
-    with LOCAL_HTTP.open(url, timeout=1) as response:
+def _json(url, timeout=1):
+    with LOCAL_HTTP.open(url, timeout=timeout) as response:
         return json.loads(response.read(1024 * 1024))
 
 
@@ -70,7 +71,7 @@ def prepare_profile(profile):
     profile.mkdir(parents=True, exist_ok=True)
     try:
         endpoint, browser_path = _endpoint(profile)
-        version = _json(endpoint + '/json/version')
+        version = _json(endpoint + '/json/version', timeout=0.35)
         if urlsplit(version.get('webSocketDebuggerUrl', '')).path == browser_path:
             raise RuntimeError('Cua so AnnotaFlow cu van dang mo. Dong cua so do truoc khi chay lai BAT.')
     except (IndexError, *NETWORK_ERRORS):
@@ -117,34 +118,48 @@ def stop_process_tree(process, grace=0):
 
 
 def wait_for_backend(server, url, timeout):
+    address = urlsplit(url)
+    host = address.hostname or '127.0.0.1'
+    port = address.port or 80
+    session_url = url.rstrip('/') + '/api/session'
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if server.poll() is not None:
             raise RuntimeError('Backend dung truoc khi san sang. Xem loi trong cua so BAT.')
         try:
-            with LOCAL_HTTP.open(url.rstrip('/') + '/api/session', timeout=1) as response:
+            with socket.create_connection((host, port), timeout=0.08):
+                pass
+        except OSError:
+            time.sleep(0.04)
+            continue
+        try:
+            with LOCAL_HTTP.open(session_url, timeout=2) as response:
                 if response.status == 200 and server.poll() is None:
                     return
         except NETWORK_ERRORS:
             pass
-        time.sleep(.15)
+        time.sleep(0.04)
     raise RuntimeError('Backend chua san sang sau thoi gian cho. Kiem tra log va PostgreSQL.')
 
 
 def wait_for_browser(server, browser, profile, url, timeout):
+    port_file = profile / 'DevToolsActivePort'
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if server.poll() is not None:
             raise RuntimeError('Backend da dung khi dang mo cua so web.')
+        if not port_file.is_file():
+            time.sleep(0.05)
+            continue
         try:
             endpoint, _ = _endpoint(profile)
-            pages = _json(endpoint + '/json/list')
+            pages = _json(endpoint + '/json/list', timeout=0.5)
             app_ids = {p['id'] for p in pages if is_app_page(p, url)}
             if app_ids:
                 return endpoint, app_ids
         except (IndexError, *NETWORK_ERRORS):
             pass
-        time.sleep(.15)
+        time.sleep(0.05)
     raise RuntimeError('Khong mo duoc cua so AnnotaFlow. Kiem tra Edge/Chrome va chay lai BAT.')
 
 

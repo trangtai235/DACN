@@ -1,6 +1,7 @@
 from contextlib import contextmanager, redirect_stdout
 import ctypes
 from ctypes import wintypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import StringIO
 import json
 import os
@@ -9,14 +10,18 @@ import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Thread
 import time
 from unittest import skipUnless
 from unittest.mock import Mock, patch
 from urllib.error import URLError
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.contrib.auth.models import User
+from django.test import SimpleTestCase, TestCase, override_settings
 
 sys.path.insert(0, str(settings.ROOT_DIR / 'scripts'))
+import bootstrap_native
+import build_frontend
 import native_web
 
 
@@ -70,6 +75,92 @@ class NativeWebTests(SimpleTestCase):
              patch.object(native_web.time, 'monotonic', side_effect=[1,1,2.2]):
             native_web.watch_window(server, browser, 'http://127.0.0.1:12345', {'app'}, 'http://127.0.0.1:8000')
         self.assertEqual(read.call_count,4)
+
+    def test_port_in_use_fast_bind_check(self):
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.bind(('127.0.0.1', 0))
+        port = srv.getsockname()[1]
+        srv.close()
+
+        t0 = time.monotonic()
+        self.assertFalse(bootstrap_native.port_in_use('127.0.0.1', port))
+        self.assertLess(time.monotonic() - t0, 0.25)
+
+        listener = ThreadingHTTPServer(('127.0.0.1', 0), BaseHTTPRequestHandler)
+        try:
+            live_port = listener.server_address[1]
+            self.assertTrue(bootstrap_native.port_in_use('127.0.0.1', live_port))
+        finally:
+            listener.server_close()
+
+    def test_build_frontend_skips_when_up_to_date(self):
+        self.assertTrue(build_frontend.build(force=True, quiet=True))
+        self.assertFalse(build_frontend.build(force=False, quiet=True))
+
+    def test_wait_for_backend_detects_live_server_and_server_exit(self):
+        class SessionHandler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                body = b'{"user":null}'
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), SessionHandler)
+        thread = Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
+        thread.start()
+        try:
+            port = srv.server_address[1]
+            live_proc = Mock()
+            live_proc.poll.return_value = None
+            native_web.wait_for_backend(live_proc, f'http://127.0.0.1:{port}', timeout=2)
+            dead_proc = Mock()
+            dead_proc.poll.return_value = 1
+            with self.assertRaises(RuntimeError):
+                native_web.wait_for_backend(dead_proc, f'http://127.0.0.1:{port}', timeout=2)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+class NativeStartupOptimizationTests(TestCase):
+    @override_settings(JOB_RUNNER='threads')
+    @patch.dict(os.environ, {'DEMO_PASSWORD': 'Test-Demo-Password-123!'})
+    def test_prepare_native_caches_migrate_seed_and_always_recovers_jobs(self):
+        from core.management.commands.run_native import prepare_native
+        from core.models import Job, Project, Source
+
+        with TemporaryDirectory() as tmp:
+            first = prepare_native(stamp_dir=tmp, stdout=StringIO())
+            self.assertTrue(first['migrated'])
+            self.assertTrue(first['seeded'])
+
+            project = Project.objects.get(name='Bình luận YouTube tiếng Việt')
+            user = User.objects.get(username='tv1')
+            src = Source.objects.create(project=project, name='Interrupted source', fetch_state='running')
+            job = Job.objects.create(project=project, actor=user, kind='predict', status='queued')
+
+            second = prepare_native(stamp_dir=tmp, stdout=StringIO())
+            self.assertFalse(second['migrated'])
+            self.assertFalse(second['seeded'])
+            self.assertEqual(second['recovered'], 1)
+            job.refresh_from_db()
+            src.refresh_from_db()
+            self.assertEqual(job.status, 'failed')
+            self.assertEqual(src.fetch_state, 'failed')
+
+            Project.objects.filter(pk=project.pk).update(name='Temporary renamed')
+            reseeded = prepare_native(stamp_dir=tmp, stdout=StringIO())
+            self.assertFalse(reseeded['migrated'])
+            self.assertTrue(reseeded['seeded'])
+
+            forced = prepare_native(force=True, stamp_dir=tmp, stdout=StringIO())
+            self.assertTrue(forced['migrated'])
+            self.assertTrue(forced['seeded'])
 
 
 def process_alive(pid):
