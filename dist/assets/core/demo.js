@@ -1,6 +1,6 @@
 /** Browser-only synthetic workspace. No passwords, remote requests or fabricated training/API scores. */
-import {state,T} from './state.js?v=19df18bdb4bb';
-import {formatExport} from './exporters.js?v=19df18bdb4bb';
+import {state,T} from './state.js?v=2942c5e24ac4';
+import {formatExport} from './exporters.js?v=2942c5e24ac4';
 const KEY='annotaflow.studio.v3';let db,catalog;
 const members=[{id:1,username:'tv1',name:'Minh Anh',role:'manager'},{id:2,username:'tv2',name:'Quốc Bảo',role:'annotator'},{id:3,username:'tv3',name:'Khánh Linh',role:'annotator'}];
 const now=()=>new Date().toISOString();const clone=o=>JSON.parse(JSON.stringify(o));

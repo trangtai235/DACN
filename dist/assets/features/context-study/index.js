@@ -1,9 +1,9 @@
-import {state,DEMO} from '../../core/state.js?v=19df18bdb4bb';
-import {api,projectQuery} from '../../core/api.js?v=19df18bdb4bb';
-import {T,esc,heading,btn,panel,select,num,pct,download} from '../../core/ui.js?v=19df18bdb4bb';
-import {contextLabel} from '../../core/context-options.js?v=19df18bdb4bb';
-import {annotationSourceId,changeSourceScope,sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=19df18bdb4bb';
-import {readDraft,clearDraft} from '../../core/workspace-drafts.js?v=19df18bdb4bb';
+import {state,DEMO} from '../../core/state.js?v=2942c5e24ac4';
+import {api,projectQuery} from '../../core/api.js?v=2942c5e24ac4';
+import {T,esc,heading,btn,panel,select,num,pct,download} from '../../core/ui.js?v=2942c5e24ac4';
+import {contextLabel} from '../../core/context-options.js?v=2942c5e24ac4';
+import {annotationSourceId,changeSourceScope,sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=2942c5e24ac4';
+import {readDraft,clearDraft} from '../../core/workspace-drafts.js?v=2942c5e24ac4';
 
 let runs=[],result=null,blind=false;
 export async function load(){
@@ -122,11 +122,12 @@ export async function submit(name,form){
 function renderResults(data){
   const pair=data.pairwise_api_comparison[0];
   const coverage=data.conditions.filter(c=>c.branch==='api').map(c=>[
-   '#'+c.run_id,c.population,c.valid,pct(c.coverage),
+   '#'+c.run_id,c.population,c.valid,pct(c.coverage),c.not_needed||0,
    c.errors.filter(e=>['error','interrupted'].includes(e.state)).length
   ]);
   return `<div class="flow-title"><b>${data.demo?T('Dữ liệu minh họa','Demo data'):T('Kết quả theo lượt','Run results')}</b>${btn(T('Tải JSON','Download JSON'),'context-study:download','sm','download')}</div>`+
-   table([T('Lượt','Run'),T('Số mẫu','Items'),T('LLM hợp lệ','Valid LLM results'),T('Độ bao phủ','Coverage'),T('Lỗi / gián đoạn','Failed / interrupted')],coverage)+
+   table([T('Lượt','Run'),T('Số mẫu','Items'),T('LLM hợp lệ','Valid LLM results'),T('Độ bao phủ','Coverage'),T('Miễn gọi LLM','LLM not needed'),T('Lỗi / gián đoạn','Failed / interrupted')],coverage)+
+   (data.conditions.some(c=>c.inference_mode==='local_first')?note(T('Có lượt chạy Local trước. Các chỉ số LLM chỉ tính trên câu có kết quả LLM, có thể tập trung vào các câu khó.','Local-first routing is present. LLM metrics only include comments with LLM results and may overrepresent difficult examples.')):'')+
    (pair?.common_valid_n?compare(pair):coverage.length>1?note(T('Hai lượt chưa có dự đoán API hợp lệ trên cùng bình luận và nội dung.','No matching comments with valid API predictions in both runs.')):'')+
    data.review_impact.map(review).join('');
 }

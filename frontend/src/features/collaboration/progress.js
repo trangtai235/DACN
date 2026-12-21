@@ -63,6 +63,9 @@ export function progressCard(view,manage){
   <small>${T('Lượt hỗ trợ','Assisted run')} #${esc(view.run.id)}</small>
   <h2 id="run-status-title">${title}</h2>
   <p>${esc(detail)}</p>
+  ${active&&p.processed&&view.run.local_job&&view.run.api_job?`<p class="run-branches">
+   Local ${p.processed.local}/${p.total} · LLM ${p.processed.api}/${p.total-p.processed.not_needed}
+   ${view.run.options.inference_mode==='local_first'?` · ${T('Miễn gọi LLM','LLM not needed')} ${p.processed.not_needed}`:''}</p>`:''}
   ${p?.total?`<div class="run-meter" role="status">${active?`<div><b>${T('Đã xử lý','Processed')} ${done}/${p.total} ${T('bình luận','comments')}</b><b>${percent}%</b></div>
    <progress max="${p.total}" value="${done}" aria-label="${T('Tiến độ phân tích','Analysis progress')}"></progress>`:
    `<b>${p.failed}/${p.total} ${T('bình luận chưa có gợi ý','comments without suggestions')}</b>`}</div>

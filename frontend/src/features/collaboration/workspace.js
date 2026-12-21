@@ -20,7 +20,7 @@ export function suggestion(c,labels,locked,canManage=false){
  const running=Object.entries(statuses).filter(([,s])=>s.state==='running').map(([key])=>key==='local'?'Local':'LLM API');
  const canResume=canManage&&!locked&&!['stale','incompatible'].includes(c.state)&&Object.values(statuses).some(s=>s.can_resume);
  const consensus=c.state==='agreement'&&c.revealed&&c.local&&c.api&&c.local.label===c.api.label;
- const prediction=(p,branch,action)=>`<article class="hitl-prediction"><b>${branch}</b>${p?`${chip(c.schema.labels,p.label)}${!consensus?button(T('Chọn nhãn','Use label'),action,!labels.some(l=>l.enabled&&l.key===p.label)||locked?'disabled':'','sm'):''}<small>${esc(p.model)} · Prediction #${p.id}</small>`:`<small>${T('Chưa có kết quả hợp lệ.','No valid prediction yet.')}</small>`}</article>`;
+ const prediction=(p,branch,action)=>`<article class="hitl-prediction"><b>${branch}</b>${!p&&branch==='LLM API'&&statuses.api?.state==='not_needed'?`<small>${T('Không cần gọi vì Local đã đạt ngưỡng.','Not needed because the local threshold was met.')}</small>`:p?`${chip(c.schema.labels,p.label)}${!consensus?button(T('Chọn nhãn','Use label'),action,!labels.some(l=>l.enabled&&l.key===p.label)||locked?'disabled':'','sm'):''}<small>${esc(p.model)} · Prediction #${p.id}</small>`:`<small>${T('Chưa có kết quả hợp lệ.','No valid prediction yet.')}</small>`}</article>`;
  const messages=waitingForLLM(c)?{
   pending:T('LLM đang gán nhãn sơ bộ. Kết quả sẽ tự cập nhật.','Waiting for the LLM. Results update automatically.'),
   queued:T('Đang chờ LLM xử lý. Bạn có thể xem trước bình luận.','Queued for the LLM. You can read the comment while waiting.')
@@ -41,15 +41,24 @@ export function suggestion(c,labels,locked,canManage=false){
  }else if(consensus){
   const label=labels.find(l=>l.key===c.local.label&&l.enabled);
   body=`<div class="hitl-suggestion-line hitl-consensus" data-consensus="${esc(c.local.label)}"><span>${icon('spark',16)}${T('Hai mô hình đồng thuận','Models agree')}</span>${chip(labels,c.local.label)}${button(`${T('Dùng gợi ý','Accept suggestion')}<kbd class="kbd-on-solid">Space</kbd>`,'useConsensus',!label||locked?'disabled':'','sm')}</div>`;
+ }else if(c.state==='local_confident'&&c.revealed&&c.local){
+  body=`<div class="hitl-suggestion-line">${icon('check',16)} ${T('Local đạt ngưỡng, không gọi LLM.','Local threshold met. LLM not called.')} ${chip(c.schema.labels,c.local.label)}</div>`;
  }else if(c.requires_preliminary){
   body=`<div class="hitl-suggestion-line">${icon('eye',16)}<span>${T('Hai mô hình bất đồng. Chọn nhãn độc lập trước khi xem gợi ý.','Models disagree. Choose an independent label before viewing suggestions.')}</span></div>`;
  }else{
   const disagreement=c.state==='disagreement';
   body=`<div class="hitl-suggestion-line ${disagreement?'hitl-disagreement':''}" ${disagreement?'role="status"':''}>${icon('info',16)}<span>${disagreement?`<b>${T('Hai mô hình không đồng thuận.','Models disagree.')}</b> `:''}${messages[c.state]||T('Chưa có gợi ý đồng thuận.','No consensus suggestion yet.')}</span>${disagreement&&c.revealed&&!locked?button(T('Cần thêm ngữ cảnh','Needs context'),'needsContext','','sm'):''}${canResume?button(T('Tiếp tục tạo gợi ý','Resume suggestions'),'resumePredictions','','sm'):''}${['pending','queued'].includes(c.state)?button(T('Tải gợi ý','Refresh suggestions'),'refreshSuggestions','','sm'):!c.revealed&&ready.length?button(T('Xem gợi ý','Reveal suggestions'),'expose','','sm'):''}</div>`;
-  const branchState={queued:T('Chờ chạy','Queued'),running:T('Đang chạy','Running'),interrupted:T('Đã dừng','Stopped'),error:T('Lỗi','Error'),paused:T('Chưa chạy','Paused'),missing:T('Chưa cấu hình','Not configured'),incompatible:T('Không tương thích','Incompatible'),complete:T('Đã có kết quả','Ready')};
+  const branchState={not_needed:T('Không cần gọi','Not needed'),queued:T('Chờ chạy','Queued'),running:T('Đang chạy','Running'),interrupted:T('Đã dừng','Stopped'),error:T('Lỗi','Error'),paused:T('Chưa chạy','Paused'),missing:T('Chưa cấu hình','Not configured'),incompatible:T('Không tương thích','Incompatible'),complete:T('Đã có kết quả','Ready')};
   if(!c.revealed&&Object.keys(statuses).length)body+=`<div class="hitl-branch-status">${Object.entries(statuses).map(([key,s])=>`<span title="${esc(s.message)}">${key==='local'?'Local':'LLM API'} · ${esc(branchState[s.state]||s.state)}</span>`).join('')}</div>`;
  }
  if(c.revealed){
+  if(Number.isFinite(c.local?.confidence)){
+   const bio=c.local.confidence_kind==='bio_word';
+   body+=`<div class="local-confidence">${bio?T('Điểm Local theo từ','Local word score'):T('Điểm cho nhãn Local','Local class score')}
+    <b>${(100*c.local.confidence).toFixed(1)}%</b>
+    ${c.run_options?.confidence_threshold?T(' · Ngưỡng ',' · Threshold ')+Math.round(100*c.run_options.confidence_threshold)+'%':''}
+    ${bio?`<small>${T('Với câu độc hại, lấy điểm cao nhất trong các từ bị đánh dấu. Với câu còn lại, lấy điểm an toàn thấp nhất.','Uses the strongest flagged word for toxic comments and the lowest non-toxic score otherwise.')}</small>`:''}</div>`;
+  }
   body+=showContext(c)+`<details class="hitl-model-detail" ${consensus||c.state==='api_only'?'':'open'}><summary>${T('Chi tiết mô hình','Model details')}</summary><p>LLM: ${(c.api?.use_context??c.run_options?.use_context)?T('Có ngữ cảnh YouTube','With YouTube context'):T('Không dùng ngữ cảnh','No context')}</p><div class="hitl-model-results">${c.state==='api_only'?`<p>${esc(c.api.model)} · #${c.api.id} · ${Math.round(c.api.latency_ms)} ms</p>`:prediction(c.local,'Local','useLocal')+prediction(c.api,'LLM API','useApi')}</div>
   ${Object.entries(c.branches).filter(([,v])=>v.error).map(([key,v])=>`<p class="form-error" role="alert">${esc(key)}: ${esc(v.error)}</p>`).join('')}
   <details class="hitl-trace"><summary>${T('Thông tin dự đoán','Prediction trace')}</summary><pre>${esc(JSON.stringify({local:c.local,api:c.api,branches:c.branches},null,2))}</pre></details></details>`;

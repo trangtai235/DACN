@@ -26,6 +26,8 @@ def decision_json(d):
 
 def prediction_json(pred):
     return {'id': pred.id, 'label': pred.label, 'spans': pred.spans, 'source': pred.provider, 'model': pred.model_version,
+            'confidence': (pred.config_snapshot or {}).get('confidence'),
+            'confidence_kind': (pred.config_snapshot or {}).get('confidence_kind'),
             'latency_ms': pred.latency_ms, 'input_tokens': pred.input_tokens, 'output_tokens': pred.output_tokens,
             'use_context': bool((pred.config_snapshot or {}).get('use_context', False)),
             'prompt_version': (pred.config_snapshot or {}).get('prompt_version', ''),
@@ -94,7 +96,8 @@ def pairs(request, run_id):
     can_manage=manager(run.project,request.user)
     rows = []
     for pair in items:
-        state = service.pair_state(pair,schema=schema)
+        statuses = service.branch_statuses(pair)
+        state = service.pair_state(pair,statuses,schema)
         decisions=list(pair.decisions.all())
         mine=next((d for d in decisions if d.user_id==request.user.id),None)
         escalated=any(d.status in ('escalated','needs_context','undecidable') for d in decisions)
@@ -104,6 +107,7 @@ def pairs(request, run_id):
         # Listing never reveals model labels before opening the dedicated flow.
         rows.append({'id': pair.id, 'comment_id': pair.comment_id,'source_id':pair.comment.source_id, 'text': pair.text, 'state': state,
                      'has_suggestion': any(service.prediction_ready(pair, b) for b in ('local', 'api')),
+                     'branch_states': {k:v['state'] for k,v in statuses.items()},
                      'mine': decision_json(mine),
                      'escalated': escalated,'review_state':review_state,
                      'feedback_approved':(pair.comment_id,pair.text_hash) in approved_ids,
@@ -170,6 +174,8 @@ def detail_response(request,pair_id):
         'video_title':src_meta.get('title', ''), 'video_channel':src_meta.get('channel', ''),
         'video_description':clean_video_description(src_meta.get('description_clean') or src_meta.get('description', '')),
         'run_options':{'llm_first':bool(pair.run.options.get('llm_first')),
+                       'inference_mode':pair.run.options.get('inference_mode'),
+                       'confidence_threshold':pair.run.options.get('confidence_threshold'),
                        'use_context':bool(pair.run.options.get('use_context', False)),
                        'context_fields':pair.run.options.get('context_fields', []),
                        'few_shot':bool(pair.run.options.get('few_shot', True)),
@@ -244,6 +250,9 @@ def retry(request, run_id):
         old = getattr(run, field)
         if not old: raise ValueError('Nhánh chưa được cấu hình; tạo lượt mới.')
         if old.status in ('queued', 'running'): raise ValueError('Chờ/dừng job cũ trước khi retry.')
+        if run.options.get('inference_mode')=='local_first' and branch=='api':
+            if run.pairs.filter(branches__local__state__in=['pending','running']).exists():
+                raise ValueError('Hoàn tất nhánh Local trước khi thử lại LLM.')
         for pair in run.pairs.select_for_update():
             if pair.branches[branch]['state'] in ('error', 'running'):
                 pair.branches[branch]['state'] = 'pending'; pair.save(update_fields=['branches'])

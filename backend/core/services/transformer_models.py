@@ -52,6 +52,14 @@ def load_model(path):
     _loaded=(cache_key,tokenizer,model,torch)
     return tokenizer,model,torch
 
+def bio_confidence(tags, outside):
+    """Word-level evidence for the existing any-toxic-span rule, not a calibrated sentence probability."""
+    if not tags:
+        return None
+    positive = [1 - prob for tag, prob in zip(tags, outside) if tag != 'O']
+    return max(positive) if positive else min(outside)
+
+
 def predict(run,texts):
     with _lock:
         tokenizer,model,torch=load_model(Path(run.artifact_path))
@@ -60,15 +68,17 @@ def predict(run,texts):
         results=[]
         for text in texts:
             start=time.perf_counter()
-            words=list(re.finditer(r'\S+',text));tags=[];ids=[];positions=[]
+            words=list(re.finditer(r'\S+',text));tags=[];ids=[];positions=[];outside=[]
+            outside_id=next(int(i) for i,tag in model.config.id2label.items() if tag=='O')
             def flush():
                 if not ids:return
                 # Both uploaded RoBERTa architectures use <s> tokens </s>.
                 encoded=[tokenizer.bos_token_id,*ids,tokenizer.eos_token_id]
                 inputs={'input_ids':torch.tensor([encoded]),'attention_mask':torch.ones((1,len(encoded)),dtype=torch.long)}
-                with torch.inference_mode():pred=model(**inputs).logits.argmax(-1)[0].tolist()
-                raw=pred[1:-1]
-                tags.extend(model.config.id2label[raw[pos]] for pos in positions)
+                with torch.inference_mode():
+                    logits=model(**inputs).logits[0,1:-1][positions].float()
+                    tags.extend(model.config.id2label[i] for i in logits.argmax(-1).tolist())
+                    outside.extend(logits.softmax(-1)[:,outside_id].tolist())
                 ids.clear();positions.clear()
             # Uploaded metrics specify syllable input. Preserve original whitespace
             # offsets, and use the first subtoken prediction for each syllable.
@@ -81,4 +91,5 @@ def predict(run,texts):
             flush()
             spans=bio_spans(words,tags)
             results.append({'label':'TOXIC' if spans else 'NON_TOXIC','spans':spans,'latency_ms':(time.perf_counter()-start)*1000,'model_version':run.name,'input_tokens':0,'output_tokens':0,'estimated_cost_usd':0,'config_snapshot':{'model_run_id':run.id,'algorithm':run.algorithm,'sentence_rule':'TOXIC if any predicted toxic span, otherwise NON_TOXIC','alignment':'whitespace syllables; first subtoken; full input in bounded windows'}})
+            results[-1]['config_snapshot'].update(confidence=bio_confidence(tags,outside),confidence_kind='bio_word')
         return results

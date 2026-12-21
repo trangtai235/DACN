@@ -43,6 +43,9 @@ def branch_statuses(pair):
     for branch,job in jobs.items():
         raw=pair.branches.get(branch,{}).get('state','missing')
         if prediction_ready(pair,branch):state='complete'
+        elif raw=='not_needed':
+            state='not_needed'
+            messages[state]='Local đạt ngưỡng. Không cần gọi LLM.'
         elif raw in ('incompatible','missing','error','paused'):state=raw
         elif raw in ('pending','running'):
             state={'queued':'queued','running':'running','failed':'interrupted','cancelled':'interrupted'}.get(job.status if job else '', 'interrupted' if not job else 'error')
@@ -76,6 +79,7 @@ def run_progress(run, source):
     if source:
         pairs = pairs.filter(comment__source=source)
     ready = pending = failed = wait = 0
+    processed = {'local': 0, 'api': 0, 'not_needed': 0}
     retry = {'local': 0, 'api': 0}
     reasons = {}
     now = timezone.now()
@@ -84,7 +88,11 @@ def run_progress(run, source):
             'local_prediction_id', 'api_prediction_id', 'branches__local__state', 'branches__api__state',
             'branches__local__error', 'branches__api__error', 'branches__api__finished_at', 'branches__api__retry_after'):
         usable = waiting = False
+        if api == 'not_needed':
+            processed['not_needed'] += 1
         for key, pred, status, error in (('local', local_id, local, local_error), ('api', api_id, api, api_error)):
+            if status in ('complete','error'):
+                processed[key] += 1
             if pred and status == 'complete':
                 usable = True
             elif jobs[key] and status in ('pending', 'running') and key in active:
@@ -108,17 +116,20 @@ def run_progress(run, source):
             'active': bool(active), 'queued': bool(active) and all(j.status == 'queued' for j in active.values()),
             'stopping': any(j.cancel_requested for j in active.values()),
             'cancelled': any(j and j.status == 'cancelled' for j in jobs.values()),
-            'retry': retry, 'reasons': reasons, 'retry_in': wait}
+            'processed': processed, 'retry': retry, 'reasons': reasons, 'retry_in': wait}
 
 
 def pair_state(pair, statuses=None, schema=None):
     if pair.text_hash != text_hash(pair.comment.text, pair.comment.context) or pair.run.schema.sha256 != (schema or current_schema(pair.run.project)).sha256:
         return 'stale'
-    states = [s['state'] for s in (statuses or branch_statuses(pair)).values()]
+    statuses = statuses or branch_statuses(pair)
+    states = [s['state'] for s in statuses.values()]
     if 'incompatible' in states: return 'incompatible'
     if 'running' in states:return 'pending'
     if 'queued' in states:return 'queued'
     if 'interrupted' in states:return 'interrupted'
+    if statuses['api']['state']=='not_needed' and prediction_ready(pair,'local'):
+        return 'local_confident'
     # An API-only retry marks its unselected local branch as paused.
     if (not pair.run.model_config and prediction_ready(pair, 'api') and
             pair.branches['local']['state'] in ('missing', 'paused')):
@@ -146,14 +157,27 @@ def start_run(project, actor, payload):
         return previous
     schema = current_schema(project)
     if len(schema_labels(schema)) < 2: raise ValueError('Cần ít nhất hai nhãn câu đang bật.')
-    model_id = payload.get('model_id', ensure(project).active_model_id)
+    mode = payload.get('inference_mode')
+    if mode is not None and mode not in ('parallel','local_first','llm_only','local_only','manual'):
+        raise ValueError('Chế độ tạo gợi ý không hợp lệ.')
+    model_id = None if mode in ('llm_only','manual') else payload.get('model_id', ensure(project).active_model_id)
     model = model_for(project, model_id) if model_id else None
-    connection_id = payload.get('connection_id', ensure(project).active_connection_id)
+    connection_id = None if mode in ('local_only','manual') else payload.get('connection_id', ensure(project).active_connection_id)
     connection = ProviderConnection.objects.filter(project=project, pk=connection_id, enabled=True).first() if connection_id else None
     if connection_id and not connection: raise ValueError('API không thuộc dự án hoặc đang tắt.')
     compatible = compatibility(model, schema)
-    if model and payload.get('require_compatible_model') is True and compatible['state'] != 'compatible':
+    if mode in ('parallel','local_first','llm_only') and not connection:
+        raise ValueError('Chọn kết nối LLM đang bật cho chế độ này.')
+    if (mode in ('parallel','local_first','local_only') or (model and payload.get('require_compatible_model') is True)) and compatible['state'] != 'compatible':
         raise ValueError('Mô hình cục bộ không khớp bộ nhãn hoặc hướng dẫn hiện tại. Chọn mô hình khác hoặc chỉ dùng LLM.')
+    routing = {}
+    if mode:
+        routing['inference_mode'] = mode
+    if mode == 'local_first':
+        threshold = payload.get('confidence_threshold', 0.8)
+        if type(threshold) not in (int,float) or not 0.5 <= threshold <= 1:
+            raise ValueError('Ngưỡng Local phải từ 50% đến 100%.')
+        routing['confidence_threshold'] = threshold
     config = {}
     if compatible['state'] == 'compatible':
         config = {'id': model.pk, 'name': model.name, 'algorithm': model.algorithm, 'artifact_path': model.artifact_path,
@@ -169,7 +193,7 @@ def start_run(project, actor, payload):
     run = AutoLabelRun.objects.create(project=project, actor=actor, schema=schema, request_key=key,
         labels=schema_labels(schema), items=[{'id': c.id, 'text': c.text, 'context': c.context} for c in comments],
         model_config=config, connection_config=snapshot(connection) if connection else {},
-        options={'llm_first': bool(connection and not model and payload.get('llm_first') is True),
+        options={**routing, 'llm_first': bool(connection and not model and (mode=='llm_only' or payload.get('llm_first') is True)),
                  'few_shot': bool(payload.get('few_shot', True)), 'use_context': use_context,
                  'context_fields': context_fields, 'prompt_version': prompt_version,
                  'compatibility': compatible, 'demo': project.is_demo,'source_id':source.pk if source else None})
@@ -179,11 +203,25 @@ def start_run(project, actor, payload):
         PredictionPair.objects.create(run=run, comment=c, text=c.text, context=c.context, text_hash=text_hash(c.text, c.context),
             branches={'local': {'state': 'pending' if config else ('missing' if not model else 'incompatible'), 'message': compatible['reason']},
                       'api': {'state': 'pending' if connection else 'missing', 'examples': examples, 'context_snapshot': yt_ctx}})
-    if config: run.local_job = enqueue(project, actor, 'paired_predict', {'run_id': run.id, 'branch': 'local'})
-    if connection: run.llm_job = enqueue(project, actor, 'paired_predict', {'run_id': run.id, 'branch': 'api'})
-    run.save(update_fields=['local_job', 'llm_job'])
+    schedule_predictions(run, actor, bool(config), bool(connection))
     audit(project, actor, 'pair_run_created', run=run.pk, schema=schema.pk, request_key=key)
     return run
+
+
+def schedule_predictions(run, actor, local, api):
+    def schedule(branch):
+        return enqueue(run.project, actor, 'paired_predict', {'run_id': run.id, 'branch': branch})
+    if local and api and run.options.get('inference_mode') == 'local_first':
+        # A single worker owns both phases and the same cancellation flag.
+        run.local_job = run.llm_job = schedule('local_first')
+    else:
+        if local: run.local_job = schedule('local')
+        if api: run.llm_job = schedule('api')
+    run.save(update_fields=['local_job','llm_job'])
+
+
+def needs_prediction(pair, branch):
+    return not prediction_ready(pair, branch) and pair.branches[branch]['state'] != 'not_needed'
 
 
 @transaction.atomic
@@ -206,8 +244,11 @@ def resume_run(run_id, actor, payload):
     for branch in branches:
         if not (old.model_config if branch=='local' else old.connection_config):raise ValueError('Nhánh '+branch+' chưa có cấu hình. Chọn model/API và tạo lượt mới.')
     originals=[pair for pair in old.pairs.filter(comment__source=source,comment__unusable=False).select_related('comment__source')
-               if any(not prediction_ready(pair,b) for b in branches)]
+               if any(needs_prediction(pair,b) for b in branches)]
     if not originals:raise ValueError('Các nhánh đã chọn đã có đủ gợi ý cho video này.')
+    if (old.options.get('inference_mode')=='local_first' and branches==['api'] and
+            any(p.branches['local']['state'] in ('pending','running','paused') for p in originals)):
+        raise ValueError('Chọn cả Local và LLM để kiểm tra điểm Local trước khi gọi API.')
     if any(p.text_hash!=text_hash(p.comment.text,p.comment.context) for p in originals):raise ValueError('Bình luận đã đổi. Tạo lượt mới cho dữ liệu hiện tại.')
     run=AutoLabelRun.objects.create(project=old.project,actor=actor,schema=old.schema,request_key=key,
         labels=deepcopy(old.labels),items=[{'id':p.comment_id,'text':p.text,'context':p.context} for p in originals],
@@ -230,11 +271,8 @@ def resume_run(run_id, actor, payload):
         PredictionPair.objects.create(run=run,comment=original.comment,text=original.text,context=original.context,text_hash=original.text_hash,
             local_prediction_id=original.local_prediction_id if prediction_ready(original,'local') else None,
             api_prediction_id=original.api_prediction_id if prediction_ready(original,'api') else None,branches=states)
-    for branch in branches:
-        if any(not prediction_ready(p,branch) for p in originals):
-            field='local_job' if branch=='local' else 'llm_job'
-            setattr(run,field,enqueue(old.project,actor,'paired_predict',{'run_id':run.pk,'branch':branch}))
-    run.save(update_fields=['local_job','llm_job'])
+    todo={b for b in branches if any(needs_prediction(p,b) for p in originals)}
+    schedule_predictions(run, actor, 'local' in todo, 'api' in todo)
     audit(old.project,actor,'pair_run_resumed',run=run.pk,source_run=old.pk,source=source.pk,branches=branches)
     return run
 
@@ -244,18 +282,29 @@ def artifact_signature(path):
 
 
 def run_branch(job, payload):
-    from core.jobs.runner import tick, Cancelled
     run = AutoLabelRun.objects.get(pk=payload['run_id'], project=job.project)
     branch = payload['branch']
+    if branch == 'local_first' and run.options.get('inference_mode') == 'local_first':
+        local = run_predictions(job, run, 'local', 0, 50)
+        api = run_predictions(job, run, 'api', 50, 50)
+        return {'run_id':run.pk, 'branch':branch, 'errors':local['errors']+api['errors'],
+                'api_skipped':run.pairs.filter(branches__api__state='not_needed').count()}
     if branch not in ('local', 'api'): raise ValueError('Nhánh không hợp lệ.')
+    return run_predictions(job, run, branch, 0, 100)
+
+
+def run_predictions(job, run, branch, start, span):
+    from core.jobs.runner import tick, Cancelled
     local_error=None; signature=None
     if branch=='local':
         try:
             if artifact_digest(run.model_config['artifact_path'])!=run.model_config['artifact_sha256']:raise ValueError('Artifact đã đổi; tạo lượt mới.')
             signature=artifact_signature(run.model_config['artifact_path'])
         except (OSError,ValueError):local_error='Không có artifact hoặc artifact đã đổi; tạo lượt mới/cài đúng trọng số.'
-    for index, pair_id in enumerate(run.pairs.order_by('id').values_list('id', flat=True)):
-        tick(job, index / max(1, run.pairs.count()) * 100, 'Đang chạy nhánh ' + branch)
+    ids = list(run.pairs.filter(**{f'branches__{branch}__state__in':['pending','error']})
+               .order_by('id').values_list('id', flat=True))
+    for index, pair_id in enumerate(ids):
+        tick(job, start + index / len(ids) * span, 'Đang chạy nhánh ' + branch)
         with transaction.atomic():
             pair = PredictionPair.objects.select_for_update().select_related('comment').get(pk=pair_id)
             state = pair.branches[branch]
@@ -270,7 +319,11 @@ def run_branch(job, payload):
                 if current_schema(run.project).sha256 != run.schema.sha256:
                     raise ValueError('Schema đã đổi; tạo lượt mới.')
                 value = local_predict(run.project, [pair.text], run.model_config['id'])[0]
-                config = run.model_config
+                config = dict(run.model_config)
+                details = value.get('config_snapshot') or {}
+                score = details.get('confidence')
+                if type(score) in (float,int) and 0 <= score <= 1:
+                    config.update(confidence=score, confidence_kind=details.get('confidence_kind'))
             else:
                 connection = ProviderConnection.objects.get(pk=run.connection_config['id'], project=run.project)
                 if snapshot(connection) != run.connection_config: raise ValueError('Cấu hình API đã đổi; tạo lượt mới.')
@@ -304,6 +357,11 @@ def run_branch(job, payload):
                         estimated_cost_usd=value.get('estimated_cost_usd', 0))
                     setattr(pair, field, pred)
                 pair.branches[branch].update(state='complete', finished_at=timezone.now().isoformat(), error='')
+                if (branch=='local' and run.options.get('inference_mode')=='local_first'
+                        and config.get('confidence',-1) >= run.options['confidence_threshold']
+                        and pair.branches['api']['state'] in ('pending','paused')
+                        and not pair.branches['api'].get('attempts')):
+                    pair.branches['api']['state']='not_needed'
                 pair.save()
         except Cancelled:
             raise

@@ -1,10 +1,10 @@
-import {contextOptions,runOptions,updateOptions} from '../../core/context-options.js?v=19df18bdb4bb';
-import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,changeSourceScope} from '../../core/annotation-scope.js?v=19df18bdb4bb';
-import {state,DEMO} from '../../core/state.js?v=19df18bdb4bb';
-import {api} from '../../core/api.js?v=19df18bdb4bb';
-import {startAssistedRun} from '../../core/run-watch.js?v=19df18bdb4bb';
-import {refresh,navigate} from '../../core/events.js?v=19df18bdb4bb';
-import {T,esc,heading,btn,panel,select,formEnd,modal,closeModal,toast,num,pct,date,nativeRequired} from '../../core/ui.js?v=19df18bdb4bb';
+import {contextOptions,modelOptions,runOptions,updateOptions} from '../../core/context-options.js?v=2942c5e24ac4';
+import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,changeSourceScope} from '../../core/annotation-scope.js?v=2942c5e24ac4';
+import {state,DEMO} from '../../core/state.js?v=2942c5e24ac4';
+import {api} from '../../core/api.js?v=2942c5e24ac4';
+import {startAssistedRun} from '../../core/run-watch.js?v=2942c5e24ac4';
+import {refresh,navigate} from '../../core/events.js?v=2942c5e24ac4';
+import {T,esc,heading,btn,panel,select,formEnd,modal,closeModal,toast,num,pct,date,nativeRequired} from '../../core/ui.js?v=2942c5e24ac4';
 
 let listing={runs:[],api_ready:false},detail=null,selected=null,projectId=null,page=1,onlyDifferent=false,query='',scopeId='';
 const active=job=>job&&['queued','running'].includes(job.status);
@@ -58,7 +58,7 @@ export async function action(name,el){
  if(DEMO){nativeRequired();return;}
  if(name==='start'){
   const source=sessionStorage.getItem('annotaflow.annotationSource.'+state.workspace.project.id)||'';
-  modal(T('Tạo lượt gán nhãn','Start labelling'),`<form data-submit="annotation:start" data-api="${listing.api_ready?'yes':'no'}">${select('model_id',T('Mô hình cục bộ','Local model'),[...(listing.api_ready?[['',T('Chỉ dùng LLM','LLM only')]]:[]),...state.workspace.models.map(m=>[m.id,m.name])],listing.api_ready?'':state.workspace.preferences.active_model_id)}${select('source_id',T('Dữ liệu cần gán','Data scope'),[['',T('Tất cả nguồn','All sources')],...state.workspace.sources.map(s=>[s.id,s.name+' · '+s.count])],source)}<div class="info-banner">${listing.api_ready?esc(listing.connection)+' · '+T('Bình luận và các trường đã chọn sẽ được gửi tới nhà cung cấp. Có thể phát sinh phí.','The provider receives comments and selected fields. Charges may apply.'):T('Chưa cấu hình API. Chỉ chạy mô hình cục bộ.','No API configured. Local model only.')}</div>
+  modal(T('Tạo lượt gán nhãn','Start labelling'),`<form data-submit="annotation:start" data-api="${listing.api_ready?'yes':'no'}">${modelOptions(state.workspace.models,state.workspace.preferences,null,listing.api_ready)}${select('source_id',T('Dữ liệu cần gán','Data scope'),[['',T('Tất cả nguồn','All sources')],...state.workspace.sources.map(s=>[s.id,s.name+' · '+s.count])],source)}<div class="info-banner" data-api-notice>${listing.api_ready?esc(listing.connection)+' · '+T('Bình luận và các trường đã chọn sẽ được gửi tới nhà cung cấp. Có thể phát sinh phí.','The provider receives comments and selected fields. Charges may apply.'):T('Chưa cấu hình API. Chỉ chạy mô hình cục bộ.','No API configured. Local model only.')}</div>
  <label class="check-row"><input type="checkbox" name="human_loop" checked> ${T('Chuyển nhãn sơ bộ cho người duyệt (HITL)','Send predictions for human review (HITL)')}</label>
  ${contextOptions()}
  <p class="form-hint">${T('HITL lưu tối đa 2.000 bình luận mỗi lượt. Khi tắt HITL, hệ thống chạy mô hình cục bộ và vẫn gọi LLM nếu có API.','HITL processes up to 2,000 comments per run. With HITL off, standalone runs use a local model and still call the LLM if configured.')}</p>${formEnd(T('Chạy gán nhãn','Run labelling'))}</form>`);updateOptions(document.querySelector('form[data-submit="annotation:start"]'));return;
@@ -70,13 +70,13 @@ export async function submit(name,form){
  if(name==='filter'){query=form.q.value;onlyDifferent=Boolean(form.different?.checked);page=1;await refresh();return;}
  if(name==='start'){
   const values=runOptions(form);
-  if(form.human_loop?.checked&&!values.model_id&&!listing.api_ready){
+  if(values.inference_mode==='manual'){
    selectAnnotationSource(values.source_id||'');closeModal();navigate('manual-annotation');return;
   }
   if(!values.model_id&&(!listing.api_ready||!form.human_loop.checked))throw new Error(T('Chọn mô hình cục bộ, cấu hình API cho HITL hoặc chuyển sang Gán thủ công.','Select a local model, set up an API for HITL, or switch to Manual annotation.'));
   if(form.human_loop?.checked){
    const project=state.workspace.project.id;
-   const result=await startAssistedRun(form,{...values,project,connection_id:listing.connection_id||null});
+   const result=await startAssistedRun(form,{...values,project,connection_id:values.inference_mode==='local_only'?null:listing.connection_id||null});
    sessionStorage.setItem('annotaflow.humanRun',JSON.stringify({project,id:result.id}));
    selectAnnotationSource(values.source_id||'');closeModal();navigate('human-review');return;
   }

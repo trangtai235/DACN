@@ -1,6 +1,6 @@
-import {state} from './state.js?v=19df18bdb4bb';
-import {T,esc} from './ui.js?v=19df18bdb4bb';
-import {refresh} from './events.js?v=19df18bdb4bb';
+import {state} from './state.js?v=2942c5e24ac4';
+import {T,esc} from './ui.js?v=2942c5e24ac4';
+import {refresh} from './events.js?v=2942c5e24ac4';
 
 const storageKey=()=>`annotaflow.annotationSource.${state.workspace.project.id}`;
 export const annotationSourceId=()=>sessionStorage.getItem(storageKey())||'';

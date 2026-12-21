@@ -31,7 +31,13 @@ def local_predict(project,texts,model_id=None):
     artifact=path/'classifier.joblib';model=load_artifact(str(artifact),artifact.stat().st_mtime_ns)
     report=json.loads(run.report);keys=report.get('label_keys',['NON_TOXIC','TOXIC'])
     start=time.perf_counter();pred=model.predict(texts);ms=(time.perf_counter()-start)*1000/max(1,len(texts))
-    return [{'label':keys[int(v)],'spans':[],'latency_ms':ms,'model_version':run.name,'input_tokens':0,'output_tokens':0,'estimated_cost_usd':0,'config_snapshot':{'model_run_id':run.id,'algorithm':run.algorithm}} for v in pred]
+    results=[{'label':keys[int(v)],'spans':[],'latency_ms':ms,'model_version':run.name,'input_tokens':0,'output_tokens':0,'estimated_cost_usd':0,'config_snapshot':{'model_run_id':run.id,'algorithm':run.algorithm}} for v in pred]
+    if hasattr(model,'predict_proba'):
+        # Some classifiers predict by a separate decision rule. Index the actual predicted class.
+        columns={value:i for i,value in enumerate(model.classes_)}
+        for row,value,probabilities in zip(results,pred,model.predict_proba(texts)):
+            row['config_snapshot'].update(confidence=float(probabilities[columns[value]]),confidence_kind='class_probability')
+    return results
 
 def gemini_predict(text):
     if not settings.GEMINI_API_KEY:raise ValueError('Chưa cấu hình GEMINI_API_KEY trên máy chủ.')

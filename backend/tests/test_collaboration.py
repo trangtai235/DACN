@@ -134,6 +134,55 @@ class CollaborationTests(TestCase):
         self.assertEqual(Prediction.objects.count(), 4)
         self.comment.refresh_from_db(); self.assertIsNone(self.comment.ai_label)
 
+    def test_local_first_routes_uncertain_unscored_and_failed_only(self):
+        from studio.services.experiment_reports import comparison
+        from studio.services.collaboration import resume_run
+        for text in ('uncertain','no score','local failed'):
+            Comment.objects.create(project=self.project,source=self.source,text=text)
+        run = self.batch(inference_mode='local_first',confidence_threshold=.85)
+        self.assertEqual(run.local_job_id, run.llm_job_id)
+        self.assertEqual(json.loads(run.local_job.payload)['branch'],'local_first')
+        def local(project,texts,model):
+            if texts[0]=='local failed': raise ValueError('fixture error')
+            score={'uncertain':.84, 'no score':None}.get(texts[0],.85)
+            return [{'label':'NON_TOXIC','config_snapshot':{'confidence':score,'confidence_kind':'bio_word'}}]
+        with patch('studio.services.collaboration.artifact_digest',return_value='fixed-digest'), \
+             patch('studio.services.collaboration.artifact_signature',return_value=()), \
+             patch('studio.services.collaboration.local_predict',side_effect=local), \
+             patch('studio.services.collaboration.api_predict',return_value={'label':'TOXIC'}) as api:
+            result=run_branch(run.local_job,json.loads(run.local_job.payload))
+            self.assertEqual(result['api_skipped'],1)
+            self.assertEqual([c.args[1] for c in api.call_args_list], ['uncertain','no score','local failed'])
+            run_branch(run.local_job,{'run_id':run.id,'branch':'api'})
+            self.assertEqual(api.call_count,3)
+        Job.objects.filter(pk=run.local_job_id).update(status='complete')
+        pair=run.pairs.get(comment=self.comment)
+        self.assertEqual(pair_state(pair),'local_confident')
+        self.assertIsNone(pair.api_prediction_id)
+        self.assertEqual(pair.local_prediction.config_snapshot['confidence'],.85)
+        status=self.client.get(f'/api/studio/collaboration/runs/{run.id}/progress').json()
+        self.assertEqual((status['ready'],status['retry']['api']),(4,0))
+        self.assertEqual(status['processed'],{'local':4,'api':3,'not_needed':1})
+        report=comparison([run])['conditions'][1]
+        self.assertEqual((report['valid'],report['not_needed'],report['errors']),(3,1,[]))
+        with self.assertRaises(ValueError):
+            resume_run(run.pk,self.owner,{'source_id':self.source.pk,'branches':['api']})
+        self.assertFalse(PairDecision.objects.exists())
+        self.assertFalse(Annotation.objects.exists())
+
+    def test_inference_mode_contract(self):
+        for threshold in (None, True, .49, 1.1, '0.8'):
+            with self.assertRaises(ValueError):
+                self.batch(inference_mode='local_first',confidence_threshold=threshold)
+        for invalid in ({'inference_mode':'parallel','model_id':None},
+                        {'inference_mode':'local_first','connection_id':None},
+                        {'inference_mode':'invalid'}):
+            with self.assertRaises(ValueError): self.batch(**invalid)
+        run=self.batch(inference_mode='parallel')
+        self.assertNotEqual(run.local_job_id,run.llm_job_id)
+        self.assertIsNone(self.batch(inference_mode='llm_only').local_job_id)
+        self.assertIsNone(self.batch(inference_mode='local_only').llm_job_id)
+
     def test_api_failure_invalid_output_not_false_agreement(self):
         batch = self.batch(); self.execute(batch, order=('local',))
         with patch('studio.services.collaboration.api_predict', return_value={'label': 'INVALID'}):

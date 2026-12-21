@@ -189,11 +189,14 @@ def comparison(batches, bootstrap=False, *, source=None):
             subset = [pairs[k] for k in common if refs.get(k[0]) in keys and pairs[k].branches[branch]['state'] == 'complete' and getattr(pairs[k], field + '_id')]
             predictions = [getattr(p, field) for p in subset]
             row = {'run_id': batch.pk, 'branch': branch,
+                'inference_mode': batch.options.get('inference_mode'),
+                'confidence_threshold': batch.options.get('confidence_threshold'),
+                'not_needed': sum(p.branches[branch]['state']=='not_needed' for p in pairs.values()),
                 'condition': 'local-only' if branch == 'local' else api_condition(batch),
                 'use_context': bool(batch.options.get('use_context', False)),
                 'context_fields': batch.options.get('context_fields', []), 'prompt_version': batch.options.get('prompt_version', ''),
                 'population': len(pairs), 'valid': len(all_valid), 'coverage': len(all_valid)/max(1, len(pairs)),
-                'errors': [{'comment_id': p.comment_id, 'state': p.branches[branch]['state'], 'error': p.branches[branch].get('error', '')} for p in pairs.values() if p.branches[branch]['state'] != 'complete'],
+                'errors': [{'comment_id': p.comment_id, 'state': p.branches[branch]['state'], 'error': p.branches[branch].get('error', '')} for p in pairs.values() if p.branches[branch]['state'] not in ('complete','not_needed')],
                 'reference_n_on_common_ids': len(subset), 'scored_ids': [p.comment_id for p in subset],
                 'metrics': metrics([keys.index(refs[p.comment_id]) for p in subset], [keys.index(v.label) for v in predictions], keys) if subset else None,
                 'latency_ms': sum(getattr(p, field).latency_ms for p in all_valid),
