@@ -1,9 +1,9 @@
-import {state,DEMO} from '../../core/state.js?v=816b53e295b8';
-import {api,projectQuery,exportFile} from '../../core/api.js?v=816b53e295b8';
-import {refresh} from '../../core/events.js?v=816b53e295b8';
-import {sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=816b53e295b8';
-export {changeSourceScope as change} from '../../core/annotation-scope.js?v=816b53e295b8';
-import {T,heading,panel,esc,date,icon,select,toast} from '../../core/ui.js?v=816b53e295b8';
+import {state,DEMO} from '../../core/state.js?v=7c51711665d0';
+import {api,projectQuery,exportFile} from '../../core/api.js?v=7c51711665d0';
+import {refresh} from '../../core/events.js?v=7c51711665d0';
+import {sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=7c51711665d0';
+export {changeSourceScope as change} from '../../core/annotation-scope.js?v=7c51711665d0';
+import {T,heading,panel,esc,date,icon,select,toast} from '../../core/ui.js?v=7c51711665d0';
 let runs=[],exportMeta={formats:[],history:[]};
 const formatNames={json_sentence:'Sentence JSON',jsonl:'Full JSONL',csv_sentence:'Sentence CSV',
  csv_annotations:'Annotator CSV',xlsx:'Excel (3 sheets)'};

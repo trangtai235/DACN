@@ -49,10 +49,14 @@ try{
  assert.equal(await page.locator('#hitl-note').inputValue(),'Nháp riêng A');
  await chooseLabel();await page.locator('.yt-comment-text').filter({hasText:'[Video A-2]'}).waitFor();
  await chooseLabel();
- assert.match(await page.locator('.yt-comment-text').innerText(),/\[Video A-2\]/);
+ assert.equal(await page.locator('.yt-comment-text').count(),0);
+ assert.match(await page.locator('.hitl-run-summary.is-complete').innerText(),/Đã duyệt xong nguồn này/);
  assert.equal(await page.locator('#hitl-progress progress').getAttribute('value'),'2');
  assert.equal(writes.length,2);assert.equal(writes.every(w=>String(w.source_id)===String(fixture.sources[0])),true);
- await page.locator('.hitl-tools').evaluate(el=>el.open=false);await page.locator('.hitl-queue').evaluate(el=>el.open=false);
+ await page.locator('[data-action="collaboration:saved"]').click();await idle();
+ assert.equal(await page.locator('.hitl-queue tbody tr').count(),2);
+ assert.doesNotMatch(await page.locator('.hitl-queue').innerText(),/Video B/);
+ await page.locator('.hitl-queue').evaluate(el=>el.open=false);
  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:path.join(folder,'hitl-video-only.png'),fullPage:true});
  await go('manual-annotation');
  assert.equal(await page.locator('.yt-comment-text').count(),0);

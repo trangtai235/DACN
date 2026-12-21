@@ -1,17 +1,26 @@
-import {state,DEMO} from '../../core/state.js?v=816b53e295b8';
-import {api,projectQuery} from '../../core/api.js?v=816b53e295b8';
-import {T,esc,heading,btn,panel,select,num,pct,download} from '../../core/ui.js?v=816b53e295b8';
-import {contextLabel} from '../../core/context-options.js?v=816b53e295b8';
-import {annotationSourceId,changeSourceScope,sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=816b53e295b8';
+import {state,DEMO} from '../../core/state.js?v=7c51711665d0';
+import {api,projectQuery} from '../../core/api.js?v=7c51711665d0';
+import {T,esc,heading,btn,panel,select,num,pct,download} from '../../core/ui.js?v=7c51711665d0';
+import {contextLabel} from '../../core/context-options.js?v=7c51711665d0';
+import {annotationSourceId,changeSourceScope,sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=7c51711665d0';
+import {readDraft,clearDraft} from '../../core/workspace-drafts.js?v=7c51711665d0';
 
 let runs=[],result=null,blind=false;
 export async function load(){
  runs=[];result=null;blind=false;
+ const requested=readDraft('measure-run');
+ clearDraft('measure-run');
  if(DEMO||!state.workspace.project.can_manage)return;
  const data=await api('studio/collaboration'+projectQuery()+sourceQuery());
  blind=Boolean(data.blind);
  runs=(data.runs||[]).filter(r=>r.api_job);
+ if(!blind&&requested&&requested.source===annotationSourceId()){
+  const selected=runs.find(r=>String(r.id)===String(requested.id));
+  if(!selected)throw new Error(T('Không tìm thấy lượt vừa duyệt trong nguồn đã chọn.','Reviewed run not found in the selected source.'));
+  result=await fetchReport(selected.id);
+ }
 }
+const fetchReport=ids=>api(`studio/collaboration/report?project=${state.workspace.project.id}&runs=${ids}&bootstrap=1${sourceQuery()}`);
 const note=t=>`<p class="flow-note">${t}</p>`;
 const points=n=>Number.isFinite(n)?(n>0?'+':'')+(n*100).toLocaleString(state.language==='vi'?'vi-VN':'en-US',{maximumFractionDigits:2})+T(' đ.%',' pp'):'—';
 const cells=items=>`<div class="study-counts">${items.map(([k,v])=>`<div><small>${k}</small><b>${v==null?'—':esc(v)}</b></div>`).join('')}</div>`;
@@ -104,7 +113,7 @@ export async function submit(name,form){
  const ids=[a,b].filter(Boolean).join(',');
  out.textContent=T('Đang ghép các bình luận trùng ID và nội dung…','Matching comment IDs and content…');
  try{
-  const data=await api(`studio/collaboration/report?project=${state.workspace.project.id}&runs=${ids}&bootstrap=1${sourceQuery()}`);
+  const data=await fetchReport(ids);
   if(!out.isConnected||form.elements.a.value!==a||form.elements.b.value!==b)return;
   result=data;
   out.innerHTML=renderResults(data);

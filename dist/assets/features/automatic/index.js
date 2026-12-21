@@ -1,9 +1,9 @@
-import {contextOptions,runOptions,updateOptions} from '../../core/context-options.js?v=816b53e295b8';
-import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,changeSourceScope} from '../../core/annotation-scope.js?v=816b53e295b8';
-import {state,DEMO} from '../../core/state.js?v=816b53e295b8';
-import {api} from '../../core/api.js?v=816b53e295b8';
-import {refresh,navigate} from '../../core/events.js?v=816b53e295b8';
-import {T,esc,heading,btn,panel,select,formEnd,modal,closeModal,toast,num,pct,date,nativeRequired} from '../../core/ui.js?v=816b53e295b8';
+import {contextOptions,runOptions,updateOptions} from '../../core/context-options.js?v=7c51711665d0';
+import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,changeSourceScope} from '../../core/annotation-scope.js?v=7c51711665d0';
+import {state,DEMO} from '../../core/state.js?v=7c51711665d0';
+import {api} from '../../core/api.js?v=7c51711665d0';
+import {refresh,navigate} from '../../core/events.js?v=7c51711665d0';
+import {T,esc,heading,btn,panel,select,formEnd,modal,closeModal,toast,num,pct,date,nativeRequired} from '../../core/ui.js?v=7c51711665d0';
 
 let listing={runs:[],api_ready:false},detail=null,selected=null,projectId=null,page=1,onlyDifferent=false,query='',scopeId='';
 const active=job=>job&&['queued','running'].includes(job.status);
