@@ -1,6 +1,6 @@
-import {state,DEMO,currentModel} from '../../core/state.js?v=19df18bdb4bb';
-import {T,esc,icon,heading,num,pct} from '../../core/ui.js?v=19df18bdb4bb';
-import {annotationSource} from '../../core/annotation-scope.js?v=19df18bdb4bb';
+import {state,DEMO,currentModel} from '../../core/state.js?v=3d477986e805';
+import {T,esc,icon,heading,num,pct} from '../../core/ui.js?v=3d477986e805';
+import {annotationSource} from '../../core/annotation-scope.js?v=3d477986e805';
 
 export async function load(){}
 export function render(){
