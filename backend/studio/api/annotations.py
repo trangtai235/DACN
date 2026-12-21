@@ -1,6 +1,7 @@
 import re,math
 from django.db.models import Q,Count
 from .common import *
+from core.services.context_need import assess_comment, summarize
 from studio.services.quality import quality
 
 def annotation_state(comment,user):
@@ -45,6 +46,7 @@ def workspace(request):
     mine,n=annotation_state(c,request.user);hide=prefs.independent and not (mine and mine.status=='submitted')
     row_metadata={'source_kind':c.source.kind,'video_id':c.source.external_id if c.source.kind=='youtube' else '', 'external_id':c.external_id,'published_at':c.published_at.isoformat() if c.published_at else None}
     row=serialize_comment(c,hide=hide or in_blind(project,request.user));row.update({'author':c.author,'parent_external_id':c.parent_external_id,'mine':annotation_json(mine),'annotation_count':n,'ai_hidden':hide,'tokens':[{'text':m.group(),'start':m.start(),'end':m.end()} for m in re.finditer(r'\S+',c.text)]})
+    signal=assess_comment(c);row.update({'needs_context':signal['needs_context'],'context_reasons':signal['reasons']})
     row.update(row_metadata)
     if not hide and not in_blind(project,request.user):
         if c.ai_label:AIExposure.objects.get_or_create(comment=c,user=request.user)
@@ -94,6 +96,26 @@ def undo(request,comment_id):
         else:current.delete()
         AnnotationEvent.objects.create(comment=c,user=request.user,before=before,after=old,action='undo')
     return JsonResponse({'ok':True})
+
+@api
+@require_GET
+def context_need(request):
+    """How many comments a reviewer must see because the text alone is not enough.
+
+    Rules only: same answer for the same rows, regardless of model output, so a
+    manager can size the extra review work and a report can cite the number.
+    """
+    project=project_for(request,request.GET['project'],True)
+    if in_blind(project,request.user):raise PermissionError('Hoàn tất lượt mù trước khi xem báo cáo ngữ cảnh.')
+    qs=project.comments.select_related('source')
+    source=resolve_source(project,request.GET.get('source'))
+    if source:qs=qs.filter(source=source)
+    rows=list(qs)
+    report=summarize(rows)
+    flagged=[c.pk for c in rows if assess_comment(c)['needs_context']]
+    report['reviewed']=Annotation.objects.filter(comment_id__in=flagged,status='submitted').values('comment_id').distinct().count() if flagged else 0
+    return JsonResponse(report)
+
 
 @api
 @require_GET

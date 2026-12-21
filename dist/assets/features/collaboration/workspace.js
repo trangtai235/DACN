@@ -1,6 +1,6 @@
-import {showContext} from '../../core/context-options.js?v=19df18bdb4bb';
-import {T,esc,icon} from '../../core/ui.js?v=19df18bdb4bb';
-import {commentCard} from '../annotation/comment-card.js?v=19df18bdb4bb';
+import {showContext} from '../../core/context-options.js?v=3d477986e805';
+import {T,esc,icon} from '../../core/ui.js?v=3d477986e805';
+import {commentCard} from '../annotation/comment-card.js?v=3d477986e805';
 
 const button=(text,action,extra='',style='')=>`<button type="button" class="btn ${style}" data-action="collaboration:${action}" ${extra}>${text}</button>`;
 const color=l=>/^#[0-9a-f]{6}$/i.test(l?.color||'')?l.color:'#6d85a4';

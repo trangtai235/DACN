@@ -1,9 +1,9 @@
-import {state,DEMO} from '../../core/state.js?v=19df18bdb4bb';
-import {api,projectQuery} from '../../core/api.js?v=19df18bdb4bb';
-import {T,esc,heading,btn,panel,select,num,pct,download} from '../../core/ui.js?v=19df18bdb4bb';
-import {contextLabel} from '../../core/context-options.js?v=19df18bdb4bb';
-import {annotationSourceId,changeSourceScope,sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=19df18bdb4bb';
-import {readDraft,clearDraft} from '../../core/workspace-drafts.js?v=19df18bdb4bb';
+import {state,DEMO} from '../../core/state.js?v=3d477986e805';
+import {api,projectQuery} from '../../core/api.js?v=3d477986e805';
+import {T,esc,heading,btn,panel,select,num,pct,download} from '../../core/ui.js?v=3d477986e805';
+import {contextLabel} from '../../core/context-options.js?v=3d477986e805';
+import {annotationSourceId,changeSourceScope,sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=3d477986e805';
+import {readDraft,clearDraft} from '../../core/workspace-drafts.js?v=3d477986e805';
 
 let runs=[],result=null,blind=false;
 export async function load(){

@@ -1,14 +1,14 @@
-import {contextOptions,runOptions,updateOptions,contextLabel} from '../../core/context-options.js?v=19df18bdb4bb';
-import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,scopeDraftKind} from '../../core/annotation-scope.js?v=19df18bdb4bb';
-import {state,DEMO} from '../../core/state.js?v=19df18bdb4bb';
-import {api,projectQuery,exportFile} from '../../core/api.js?v=19df18bdb4bb';
-import {refresh,navigate} from '../../core/events.js?v=19df18bdb4bb';
-import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=19df18bdb4bb';
-import {T,esc,icon,badge,heading,btn,select,textarea,field,formEnd,modal,closeModal,toast,dismissToast,empty} from '../../core/ui.js?v=19df18bdb4bb';
-import {workspace,suggestion,translationView,waitingForLLM} from './workspace.js?v=19df18bdb4bb';
-import {administration} from './administration.js?v=19df18bdb4bb';
-import {startAssistedRun,watchRun,watchedRuns,unwatch} from '../../core/run-watch.js?v=19df18bdb4bb';
-import {progressCard,tickDelay,updateProgress} from './progress.js?v=19df18bdb4bb';
+import {contextOptions,runOptions,updateOptions,contextLabel} from '../../core/context-options.js?v=3d477986e805';
+import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,scopeDraftKind} from '../../core/annotation-scope.js?v=3d477986e805';
+import {state,DEMO} from '../../core/state.js?v=3d477986e805';
+import {api,projectQuery,exportFile} from '../../core/api.js?v=3d477986e805';
+import {refresh,navigate} from '../../core/events.js?v=3d477986e805';
+import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=3d477986e805';
+import {T,esc,icon,badge,heading,btn,select,textarea,field,formEnd,modal,closeModal,toast,dismissToast,empty} from '../../core/ui.js?v=3d477986e805';
+import {workspace,suggestion,translationView,waitingForLLM} from './workspace.js?v=3d477986e805';
+import {administration} from './administration.js?v=3d477986e805';
+import {startAssistedRun,watchRun,watchedRuns,unwatch} from '../../core/run-watch.js?v=3d477986e805';
+import {progressCard,tickDelay,updateProgress} from './progress.js?v=3d477986e805';
 
 let preparing=null,readyOnly=false,checking=false,nextCheck=0;
 const modeKey=()=>scopeDraftKind('review-mode-'+runId,scopeId);
