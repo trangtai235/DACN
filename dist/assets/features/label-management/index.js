@@ -1,8 +1,8 @@
-import {state,DEMO} from '../../core/state.js?v=2942c5e24ac4';
-import {api,projectQuery} from '../../core/api.js?v=2942c5e24ac4';
-import {refresh,navigate} from '../../core/events.js?v=2942c5e24ac4';
-import {returnWorkspace} from '../../core/workspace-drafts.js?v=2942c5e24ac4';
-import {T,esc,heading,panel,btn,field,textarea,modal,closeModal,toast,empty} from '../../core/ui.js?v=2942c5e24ac4';
+import {state,DEMO} from '../../core/state.js?v=51ceb0af1047';
+import {api,projectQuery} from '../../core/api.js?v=51ceb0af1047';
+import {refresh,navigate} from '../../core/events.js?v=51ceb0af1047';
+import {returnWorkspace} from '../../core/workspace-drafts.js?v=51ceb0af1047';
+import {T,esc,heading,panel,btn,field,textarea,modal,closeModal,toast,empty} from '../../core/ui.js?v=51ceb0af1047';
 
 let catalog=null,query='',status='all',projectId=null;
 const SWATCHES=['#059669','#2563eb','#d97706','#e11d48','#7c3aed','#0d9488','#ea580c','#475569'];

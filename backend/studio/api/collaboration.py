@@ -11,6 +11,7 @@ from core.services.jobs import enqueue
 from core.services.youtube_context import clean_video_description
 from studio.services.adaptation import PROMPT_VERSION
 from django.db.models import F
+from studio.services.overview import overview
 
 
 def visible(project, user):
@@ -43,6 +44,19 @@ def dashboard(request):
         decisions=PairDecision.objects.filter(pair__run__project=project,user=request.user,status__in=['blind','preliminary'],exposed_at__isnull=True)
         if source:decisions=decisions.filter(pair__comment__source=source)
         return JsonResponse({'blind_pairs':list(decisions.values_list('pair_id',flat=True)),'blind':True,'scope_source_id':source.pk if source else None})
+    if request.GET.get('summary'):
+        return JsonResponse(overview(project, source, manager(project, request.user)))
+    if request.GET.get('plan'):
+        if not manager(project, request.user):
+            raise PermissionError('Chỉ quản lý được tạo lượt.')
+        comments = project.comments.filter(unusable=False).select_related('source').order_by('id')
+        if source:
+            comments = comments.filter(source=source)
+        if request.GET.get('unreviewed') == '1':
+            comments = service.without_reviews(comments)
+        first = comments.first()
+        return JsonResponse({'count': comments.count(), 'text': first.text if first else '',
+                             'context': service.build_comment_context(first) if first else {}})
     schema = current_schema(project)
     runs=project.auto_label_runs.filter(schema__isnull=False)
     if source:runs=runs.filter(pairs__comment__source=source).distinct()
@@ -105,7 +119,12 @@ def pairs(request, run_id):
         confirmed=any(d.status=='confirmed' for d in decisions)
         review_state='awaiting_adjudication' if escalated else 'adjudicated' if gold else 'reviewed' if confirmed else 'awaiting_review'
         # Listing never reveals model labels before opening the dedicated flow.
+        # Only compare the viewer's submitted decision with suggestions already revealed to them.
+        shown = [p.label for p in (pair.local_prediction, pair.api_prediction)
+                 if p and mine and mine.status == 'confirmed' and p.id in mine.viewed_predictions]
         rows.append({'id': pair.id, 'comment_id': pair.comment_id,'source_id':pair.comment.source_id, 'text': pair.text, 'state': state,
+                     'matches_suggestion': (mine.label in shown) if shown else None,
+                     'review_seconds': mine.clock.get('active', 0) if mine and mine.status == 'confirmed' else 0,
                      'has_suggestion': any(service.prediction_ready(pair, b) for b in ('local', 'api')),
                      'branch_states': {k:v['state'] for k,v in statuses.items()},
                      'mine': decision_json(mine),

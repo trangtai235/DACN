@@ -30,27 +30,40 @@ def tokens(text,spans):
             result.append({'text':text[start:end],'start':start,'end':end,'position':len(result),'label':key,'bio':bio,'span_group':group})
     return result
 
-def records(project,scope='all',source=None):
+def records(project,scope='all',source=None,*,preview=False):
     if scope not in ('all','labelled','human','gold'):raise ValueError('Phạm vi xuất không hợp lệ.')
     prefs=ensure(project);qs=project.comments.select_related('source').order_by('id')
     if source:qs=qs.filter(source_id=source)
     out=[]
-    for c in qs.prefetch_related('annotations__label','annotations__user','predictions'):
+    total = matched = pending = 0
+    qs = qs.select_related('gold_annotation__label').prefetch_related('annotations__label')
+    if not preview:
+        qs = qs.prefetch_related('annotations__user','predictions')
+    for c in qs.iterator(chunk_size=400):
         anns=list(c.annotations.all());submitted=[a for a in anns if a.status=='submitted'];keys=[a.label.key if a.label else 'O' for a in submitted]
         sentence_agreed=len(keys)>=prefs.redundancy and len(set(keys))==1
         span_signatures={json.dumps(a.spans,sort_keys=True) for a in submitted}
         agreed=sentence_agreed and len(span_signatures)==1
-        gold=GoldAnnotation.objects.filter(comment=c).select_related('label').first()
+        gold=getattr(c, 'gold_annotation', None)
         manual=sorted(submitted,key=lambda a:a.updated_at)[-1] if submitted else None
-        latest=c.predictions.order_by('-id').first()
+        latest=None if preview else max(c.predictions.all(),key=lambda p:p.pk,default=None)
         key=(gold.label.key if gold.label else 'O') if gold else (manual.label.key if manual and manual.label else 'O') if manual else c.first_label or c.ai_label or 'O'
         spans=gold.spans if gold else manual.spans if manual else latest.spans if latest else []
         human=bool(gold or manual or c.first_label);status='adjudicated' if gold else 'agreed' if agreed else 'conflict' if len(set(keys))>1 else 'annotated' if human else 'ai' if c.ai_label else 'pending'
+        total += 1
+        pending += int(not human)
         if scope=='labelled' and key=='O' and not human:continue
         if scope=='human' and not human:continue
         if scope=='gold' and not (gold or agreed):continue
+        if preview:
+            matched += 1
+            if len(out) < 5:
+                out.append(dict(id=c.pk,text=c.text[:240],label=key,status=status))
+            continue
         row={'id':c.id,'text':c.text,'source_text':c.original_text or c.text,'context':c.context,'source':c.source.name,'source_id':c.source_id,'external_id':c.external_id,'author':c.author,'parent_external_id':c.parent_external_id,'label':key,'ai_label':c.ai_label,'manual_label':manual.label.key if manual and manual.label else c.first_label,'gold_label':(gold.label.key if gold.label else 'O') if gold else keys[0] if agreed else None,'review_status':status,'is_meaningful':not c.unusable,'annotator_count':len(submitted),'annotators':[{'annotator':a.user.username,'user_id':a.user_id,'source':'human','label':a.label.key if a.label else None,'spans':a.spans,'note':a.note,'assisted':a.assisted,'seconds':a.seconds,'status':a.status,'revision':a.revision,'created_at':a.created_at.isoformat()} for a in anns],'spans':[{**s,'text':c.text[s['start']:s['end']]} for s in spans]}
         row['tokens']=tokens(c.text,spans);out.append(row)
+    if preview:
+        return dict(total=total, count=matched, pending=pending, examples=out)
     return out
 
 def render(project,rows,fmt):

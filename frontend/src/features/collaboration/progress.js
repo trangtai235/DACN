@@ -16,6 +16,18 @@ function explanation(code){
  return (http?'HTTP '+code+' · ':'')+(reasons[code]||T('Không nhận được gợi ý hợp lệ. Kiểm tra kết nối và mô hình.','No usable suggestion. Check your connection and model.'));
 }
 
+function branchProgress(view,p,done){
+ const meter=(label,value,total)=>`<div class="branch-meter"><span>${label}</span><b>${value} / ${total}</b>
+ <progress aria-label="${label}" value="${value}" max="${total||1}"></progress></div>`;
+ const seconds=n=>n<60?n+'s':Math.floor(n/60)+'m '+n%60+'s';
+ const eta=done>=5&&p.elapsed>=10&&!p.queued&&p.pending?Math.ceil(p.elapsed*p.pending/done):0;
+ return `<div class="branch-list">
+ ${view.run.local_job?meter('Local',p.processed.local,p.total):''}
+ ${view.run.api_job?meter('LLM API',p.processed.api,p.total-p.processed.not_needed):''}
+ <small>${p.processed.not_needed?T('Không cần gọi API','Skipped API calls')+' · '+p.processed.not_needed+' · ':''}
+ ${T('Đã trôi qua','Elapsed')} ${seconds(p.elapsed||0)}
+ ${eta?' · '+T('Ước tính còn','Estimated remaining')+' '+seconds(eta):''}</small></div>`;
+}
 export function progressCard(view,manage){
  const p=view.progress,actions=[],issues=[];
  const active=p?.active,waiting=active&&!view.offline;
@@ -63,9 +75,7 @@ export function progressCard(view,manage){
   <small>${T('Lượt hỗ trợ','Assisted run')} #${esc(view.run.id)}</small>
   <h2 id="run-status-title">${title}</h2>
   <p>${esc(detail)}</p>
-  ${active&&p.processed&&view.run.local_job&&view.run.api_job?`<p class="run-branches">
-   Local ${p.processed.local}/${p.total} · LLM ${p.processed.api}/${p.total-p.processed.not_needed}
-   ${view.run.options.inference_mode==='local_first'?` · ${T('Miễn gọi LLM','LLM not needed')} ${p.processed.not_needed}`:''}</p>`:''}
+  ${active&&p.processed?branchProgress(view,p,done):''}
   ${p?.total?`<div class="run-meter" role="status">${active?`<div><b>${T('Đã xử lý','Processed')} ${done}/${p.total} ${T('bình luận','comments')}</b><b>${percent}%</b></div>
    <progress max="${p.total}" value="${done}" aria-label="${T('Tiến độ phân tích','Analysis progress')}"></progress>`:
    `<b>${p.failed}/${p.total} ${T('bình luận chưa có gợi ý','comments without suggestions')}</b>`}</div>

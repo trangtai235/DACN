@@ -265,7 +265,7 @@ try{
  await owner.locator('[data-action="annotation:start"]').click();await idle(owner);
  assert.equal(await owner.locator('input[name=human_loop]').isChecked(),true);
  const previousRun=await owner.evaluate(()=>document.querySelector('#paired-run')?.value||'');
- await owner.locator('[role=dialog] button[type=submit]').click();
+ for(let step=0;step<3;step++)await owner.locator('.run-wizard button[type=submit]').click();
  await owner.locator('h1').filter({hasText:'HITL'}).waitFor();await idle(owner);
  assert.equal(new URL(owner.url()).hash,'#human-review');
  assert.notEqual(await owner.locator('#paired-run').inputValue(),previousRun);

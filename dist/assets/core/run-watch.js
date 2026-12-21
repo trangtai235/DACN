@@ -1,7 +1,7 @@
-import {state,DEMO,T} from './state.js?v=2942c5e24ac4';
-import {api} from './api.js?v=2942c5e24ac4';
-import {readDraft,writeDraft} from './workspace-drafts.js?v=2942c5e24ac4';
-import {btn,toast} from './ui.js?v=2942c5e24ac4';
+import {state,DEMO,T} from './state.js?v=51ceb0af1047';
+import {api} from './api.js?v=51ceb0af1047';
+import {readDraft,writeDraft} from './workspace-drafts.js?v=51ceb0af1047';
+import {btn,toast} from './ui.js?v=51ceb0af1047';
 
 export async function startAssistedRun(form,options){
  const button=form.querySelector('[type=submit]'),original=button.innerHTML;

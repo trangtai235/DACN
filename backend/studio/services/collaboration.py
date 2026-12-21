@@ -112,6 +112,7 @@ def run_progress(run, source):
         else:
             failed += 1
     return {'id': run.pk, 'scope_source_id': source.pk if source else None,
+            'elapsed': max(0, int((now - run.created_at).total_seconds())) if active else None,
             'total': ready + pending + failed, 'ready': ready, 'pending': pending, 'failed': failed,
             'active': bool(active), 'queued': bool(active) and all(j.status == 'queued' for j in active.values()),
             'stopping': any(j.cancel_requested for j in active.values()),
@@ -188,7 +189,12 @@ def start_run(project, actor, payload):
     qs = project.comments.filter(unusable=False).select_related('source').order_by('id')
     if source: qs = qs.filter(source=source)
     if payload.get('comment_ids'): qs = qs.filter(pk__in=payload['comment_ids'])
-    comments = list(qs[:2000])
+    if payload.get('unreviewed_only') is True:
+        qs = without_reviews(qs)
+    limit = payload.get('limit', 2000)
+    if type(limit) is not int or not 1 <= limit <= 2000:
+        raise ValueError('Số bình luận phải từ 1 đến 2.000.')
+    comments = list(qs[:limit])
     if not comments: raise ValueError('Không có bình luận trong phạm vi đã chọn (tối đa 2.000/lượt).')
     run = AutoLabelRun.objects.create(project=project, actor=actor, schema=schema, request_key=key,
         labels=schema_labels(schema), items=[{'id': c.id, 'text': c.text, 'context': c.context} for c in comments],
@@ -206,6 +212,11 @@ def start_run(project, actor, payload):
     schedule_predictions(run, actor, bool(config), bool(connection))
     audit(project, actor, 'pair_run_created', run=run.pk, schema=schema.pk, request_key=key)
     return run
+
+
+def without_reviews(qs):
+    submitted = Annotation.objects.filter(status='submitted').values('comment_id')
+    return qs.exclude(pk__in=submitted).exclude(pk__in=GoldAnnotation.objects.values('comment_id'))
 
 
 def schedule_predictions(run, actor, local, api):

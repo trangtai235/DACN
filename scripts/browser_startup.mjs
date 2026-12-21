@@ -12,7 +12,7 @@ page.on('request',r=>requests.push(new URL(r.url()).pathname+new URL(r.url()).se
 page.on('pageerror',e=>errors.push(e.message));
 const folder=path.resolve('backend/private_data/verification');
 const ready=()=>page.waitForFunction(()=>document.querySelector('#sidebar')&&!document.querySelector('.route-loading')&&document.querySelector('.main h1,.main .panel'));
-async function go(route){await page.locator('.advanced-nav').evaluate(el=>el.open=true);await page.locator(`#sidebar a[href="#${route}"]`).click();await page.waitForFunction(route=>document.querySelector(`#sidebar a[href="#${route}"]`)?.classList.contains('active')&&!document.querySelector('.route-loading'),route);await ready();}
+async function go(route){await page.locator('.advanced-nav').evaluateAll(items=>items.forEach(el=>el.open=true));await page.locator(`#sidebar a[href="#${route}"]`).click();await page.waitForFunction(route=>document.querySelector(`#sidebar a[href="#${route}"]`)?.classList.contains('active')&&!document.querySelector('.route-loading'),route);await ready();}
 try{
  const started=Date.now();await page.goto(base+'/#overview');await ready();
  const startupMs=Date.now()-started,bootstrapCount=requests.filter(r=>r.startsWith('/api/bootstrap?')).length;

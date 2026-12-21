@@ -1,4 +1,4 @@
-import {T,btn,esc} from '../../core/ui.js?v=2942c5e24ac4';
+import {T,btn,esc} from '../../core/ui.js?v=51ceb0af1047';
 
 export const pairedRun=run=>Boolean(run?.local_job&&run?.api_job);
 export function groupFor(row){

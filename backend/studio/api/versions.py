@@ -78,4 +78,9 @@ def export_dataset(request):
 @require_GET
 def export_history(request):
     project=project_for(request,request.GET['project'],True)
+    if request.GET.get('preview') == '1':
+        if in_blind(project,request.user):
+            raise PermissionError('Hoàn tất lượt mù trước khi xem dữ liệu.')
+        source=resolve_source(project,request.GET.get('source'))
+        return JsonResponse(records(project, request.GET.get('scope','human'), source.pk if source else None, preview=True))
     return JsonResponse({'formats':[{'id':k,'name':v[0],'extension':v[1]} for k,v in FORMATS.items()],'history':[{'id':x.id,'format':x.format,'scope':x.scope,'rows':x.row_count,'sha256':x.sha256,'created_at':x.created_at.isoformat()} for x in ExportArtifact.objects.filter(project=project).order_by('-id')[:50]]})

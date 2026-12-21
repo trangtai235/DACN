@@ -1,12 +1,12 @@
-import {icon} from './icons.js?v=2942c5e24ac4';
-import {state,T,DEMO} from './state.js?v=2942c5e24ac4';
+import {icon} from './icons.js?v=51ceb0af1047';
+import {state,T,DEMO} from './state.js?v=51ceb0af1047';
 export {icon,T};
 export const $=s=>document.querySelector(s);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const pct=v=>Number.isFinite(v)?(v*100).toLocaleString(T('vi-VN','en-US'),{maximumFractionDigits:2})+'%':'—';
 export const num=v=>Number(v||0).toLocaleString(T('vi-VN','en-US'));
 export const date=v=>v?new Date(v).toLocaleString(state.language==='en'?'en-GB':'vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit'}):'—';
-export const btn=(name,action,kind='',ico='',attrs='')=>`<button class="btn ${kind}" data-action="${action}" ${attrs}>${ico?icon(ico,15):''}${name}</button>`;
+export const btn=(name,action,kind='',ico='',attrs='')=>`<button type="button" class="btn ${kind}" data-action="${action}" ${attrs}>${ico?icon(ico,15):''}${name}</button>`;
 export function labelName(key){return state.workspace?.labels?.find(l=>l.key===key)?.name||({'NON_TOXIC':T('Không độc hại','Non-toxic'),'TOXIC':T('Độc hại','Toxic'),'O':T('Không gán nhãn câu','No sentence label')}[key])||key||'—';}
 export function badge(key){const l=state.workspace?.labels?.find(l=>l.key===key);const color=l?.color||'#6d85a4';return `<span class="schema-badge" style="--label-color:${/^#[0-9a-f]{6}$/i.test(color)?color:'#6d85a4'}">${esc(labelName(key))}</span>`;}
 export const heading=(name,sub,actions='',tag='ANNOTAFLOW STUDIO')=>`<div class="page-heading"><div><div class="eyebrow">${tag}</div><h1>${name}</h1><p class="subtitle">${sub}</p></div><div class="flex gap8 actions">${actions}</div></div>`;

@@ -62,6 +62,56 @@ class CollaborationTests(TestCase):
         return FeedbackApproval.objects.create(comment=comment, schema=schema, decision=d, decision_revision=d.revision,label=label, text=comment.text,
             text_hash=text_hash(comment.text, comment.context), source_id_snapshot=comment.source_id, approved_by=self.owner)
 
+    def test_import_preview_never_creates_a_source_or_schedules_import(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        with patch('studio.api.sources.enqueue') as schedule:
+            csv = SimpleUploadedFile('input.csv', b'text,label\n"line 1\nline 2",TOXIC\nnew,\nnew,\noops,unknown\n')
+            result = self.client.post('/api/studio/import-csv', {
+                'project':self.project.pk, 'file':csv, 'preview':'1'}).json()
+            self.assertEqual((result['count'], result['duplicates'], result['rejected']), (2, 1, 1))
+            schedule.assert_not_called()
+        result = self.post('import',project=self.project.pk, text='hello\nhello', preview=True).json()
+        self.assertEqual((result['count'],result['duplicates']), (1,1))
+        self.assertEqual(self.project.sources.count(),1)
+        self.assertEqual(self.project.comments.count(),1)
+
+    def test_overview_planning_and_preview_respect_source_and_permissions(self):
+        from studio.models import ExportArtifact
+        from studio.services.exports import records
+        def get(path, **params):
+            return self.client.get('/api/studio/'+path, {'project':self.project.pk, **params})
+        s = Source.objects.create(project=self.project, name='Other')
+        Comment.objects.create(project=self.project, source=s, text='excluded')
+        source = self.source.id
+        planned = get('collaboration', plan=1, source=source).json()
+        self.assertEqual(planned['count'], 1)
+        self.assertEqual(planned['text'], self.comment.text)
+        with self.assertRaises(ValueError):
+            self.batch(limit=2001)
+        run = self.batch(limit=1, source_id=source)
+        self.assertEqual(run.pairs.count(), 1)
+        pair = self.execute(run)
+        self.confirm(pair)
+        summary = get('collaboration', summary=1, source=source).json()
+        self.assertEqual(summary['reviewed'], 1)
+        self.assertEqual(summary['runs'][0]['different'], 1)
+        self.assertEqual(summary['runs'][0]['paired'], 1)
+        self.assertEqual(summary['runs'][0]['reviewed'], 1)
+        self.assertEqual(get('collaboration',plan=1,unreviewed=1,source=source).json()['count'], 0)
+        self.assertFalse(get('collaboration',summary=1,source=s.pk).json()['runs'])
+        self.assertEqual(self.batch(unreviewed_only=True).pairs.get().comment.source_id, s.pk)
+        for scope in ('human','gold','all','labelled'):
+            preview = get('exports',preview=1,source=source,scope=scope).json()
+            actual = records(self.project, scope, source)
+            self.assertEqual(preview['count'],len(actual))
+            self.assertEqual([r['label'] for r in preview['examples']], [r['label'] for r in actual])
+            self.assertEqual(preview['total'],1)
+        self.assertFalse(ExportArtifact.objects.filter(project=self.project).exists())
+        self.client.force_login(self.reviewer)
+        self.assertNotIn('different',get('collaboration',summary=1).json()['runs'][0])
+        self.assertEqual(get('exports',preview=1).status_code,403)
+        self.assertEqual(get('collaboration',plan=1).status_code,403)
+
     def test_comment_workspace_metadata_and_unicode_tokens(self):
         self.comment.text='😀 cảm ơn'; self.comment.author='@nguoi-dung'; self.comment.external_id='comment-1'; self.comment.save()
         self.source.kind='youtube'; self.source.external_id='video-1'; self.source.save()

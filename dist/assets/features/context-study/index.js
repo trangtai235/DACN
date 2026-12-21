@@ -1,9 +1,9 @@
-import {state,DEMO} from '../../core/state.js?v=2942c5e24ac4';
-import {api,projectQuery} from '../../core/api.js?v=2942c5e24ac4';
-import {T,esc,heading,btn,panel,select,num,pct,download} from '../../core/ui.js?v=2942c5e24ac4';
-import {contextLabel} from '../../core/context-options.js?v=2942c5e24ac4';
-import {annotationSourceId,changeSourceScope,sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=2942c5e24ac4';
-import {readDraft,clearDraft} from '../../core/workspace-drafts.js?v=2942c5e24ac4';
+import {state,DEMO} from '../../core/state.js?v=51ceb0af1047';
+import {api,projectQuery} from '../../core/api.js?v=51ceb0af1047';
+import {T,esc,heading,btn,panel,select,num,pct,download} from '../../core/ui.js?v=51ceb0af1047';
+import {contextLabel} from '../../core/context-options.js?v=51ceb0af1047';
+import {annotationSourceId,changeSourceScope,sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=51ceb0af1047';
+import {readDraft,clearDraft} from '../../core/workspace-drafts.js?v=51ceb0af1047';
 
 let runs=[],result=null,blind=false;
 export async function load(){
@@ -88,7 +88,7 @@ export function render(){
  const selected=result?.review_impact.map(x=>x.run_id)??[a.id,b?.id];
  return head+referenceForm+`<section class="panel study-form"><form data-submit="context-study:compare">
  <div class="form-columns">${select('a',T('Lượt A','Run A'),choices,selected[0])}${select('b',T('Lượt B (tùy chọn)','Run B (optional)'),[['',T('Chỉ xem lượt A','Only review A')],...choices],selected[1]||'')}</div>
- <div class="form-error-slot" role="alert"></div><button class="btn primary" type="submit">${T('Xem kết quả','Show results')}</button></form></section>
+ <div class="form-error-slot" role="alert"></div><div class="study-form-actions"><button class="btn primary" type="submit">${T('Xem kết quả','Show results')}</button></div></form></section>
  <div id="study-results" class="study-results" aria-live="polite">${result?renderResults(result):help}</div>`;
 }
 export function change(e){

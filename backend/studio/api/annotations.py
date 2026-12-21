@@ -16,6 +16,11 @@ def comments(request):
     if source:qs=qs.filter(source=source)
     if request.GET.get('q'):qs=qs.filter(text__icontains=request.GET['q'][:200])
     status=request.GET.get('status','all');my=Annotation.objects.filter(comment__project=project,user=request.user)
+    if request.GET.get('label'):
+        qs=qs.filter(pk__in=my.filter(status='submitted',label__key=request.GET['label']).values('comment_id'))
+    if status in ('reviewed','unreviewed'):
+        submitted=Annotation.objects.filter(comment__project=project,status='submitted').values('comment_id')
+        qs=qs.filter(pk__in=submitted) if status=='reviewed' else qs.exclude(pk__in=submitted)
     if status=='todo':qs=qs.exclude(pk__in=my.values('comment_id')).filter(unusable=False)
     elif status=='done':qs=qs.filter(pk__in=my.filter(status='submitted').values('comment_id'))
     elif status=='skipped':qs=qs.filter(pk__in=my.filter(status='skipped').values('comment_id'))
@@ -25,6 +30,7 @@ def comments(request):
     total=qs.count();page=max(1,int(request.GET.get('page',1)));size=min(100,max(1,int(request.GET.get('size',20))));rows=[];blind=in_blind(project,request.user)
     for c in qs[(page-1)*size:page*size]:
         own,n=annotation_state(c,request.user);row=serialize_comment(c,hide=blind or (prefs.independent and not (own and own.status=='submitted')));row.update({'ai_hidden':blind or (prefs.independent and not (own and own.status=='submitted')),'author':c.author,'unusable':c.unusable,'annotation_count':n,'mine':annotation_json(own)})
+        row['published_at']=c.published_at.isoformat() if c.published_at else None
         if not row['ai_hidden'] and c.ai_label:AIExposure.objects.get_or_create(comment=c,user=request.user)
         rows.append(row)
     return JsonResponse({'rows':rows,'total':total,'page':page,'size':size})

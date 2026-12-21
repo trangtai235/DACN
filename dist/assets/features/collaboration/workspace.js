@@ -1,6 +1,6 @@
-import {showContext} from '../../core/context-options.js?v=2942c5e24ac4';
-import {T,esc,icon} from '../../core/ui.js?v=2942c5e24ac4';
-import {commentCard} from '../annotation/comment-card.js?v=2942c5e24ac4';
+import {showContext} from '../../core/context-options.js?v=51ceb0af1047';
+import {T,esc,icon} from '../../core/ui.js?v=51ceb0af1047';
+import {commentCard} from '../annotation/comment-card.js?v=51ceb0af1047';
 
 const button=(text,action,extra='',style='')=>`<button type="button" class="btn ${style}" data-action="collaboration:${action}" ${extra}>${text}</button>`;
 const color=l=>/^#[0-9a-f]{6}$/i.test(l?.color||'')?l.color:'#6d85a4';
@@ -90,6 +90,14 @@ function tools(c,draft,labels,active){
  </details>`;
 }
 
+function nearbyQueue(items){
+ if(!items?.length)return '';
+ const status={saved:T('Đã lưu','Saved'),skipped:T('Bỏ qua','Skipped'),different:T('Bất đồng','Disagree'),waiting:T('Phân xử','Disputed'),pending:T('Chờ duyệt','Pending')};
+ return `<div class="nearby-queue" role="region" aria-label="${T('Hàng đợi','Queue')}"><h3>${T('Hàng đợi','Queue')}</h3>
+ ${items.map(r=>`<button type="button" class="nearby-item ${r.status}" data-action="collaboration:jump" data-id="${r.id}" ${r.active?'aria-current="true" disabled':''}><b>#${r.comment}</b><span>${status[r.status]}</span></button>`).join('')}
+ ${button(T('Mở danh sách','Full queue'),'queueList','','sm')}</div>`;
+}
+
 export function workspace(c,draft,labels,preferences,position={}){
  const waiting=waitingForLLM(c);
  const locked=preferences.locked||preferences.archived,active=labels.filter(l=>l.enabled);
@@ -98,11 +106,11 @@ export function workspace(c,draft,labels,preferences,position={}){
  const showContext=c.revealed&&c.state==='disagreement';
  const contextOpen=draft.context_open??{parent:showContext,video:showContext&&!c.context?.trim()};
  const status={confirmed:T('Đã lưu','Saved'),preliminary:T('Đã chọn độc lập','Independent pick'),blind:T('Chọn độc lập','Independent mode'),skipped:T('Đã bỏ qua','Skipped'),escalated:T('Chờ phân xử','Escalated'),needs_context:T('Cần ngữ cảnh','Needs context'),undecidable:T('Chưa thể quyết định','Undecidable'),resolved:T('Đã phân xử','Adjudicated')}[c.mine.status]||T('Chưa gán nhãn','Unlabelled');
- return `<div class="annotation-layout hitl-annotation"><section class="panel annotation-panel">
+ return `<div class="annotation-layout hitl-annotation">${nearbyQueue(position.nearby)}<section class="panel annotation-panel">
  <div class="panel-head"><div><h2>${T('Bình luận','Comment')} #${c.comment_id}</h2>${position.total?`<span class="hitl-position">${T('Mẫu','Sample')} ${position.index} / ${position.total}</span>`:''}</div><span class="count-pill ${c.mine.status==='confirmed'?'hitl-saved':''}">${esc(status)}</span></div>
  <div class="annotation-body">${locked?`<p class="info-banner">${T('Dự án đã khóa. Quản lý cần mở khóa trước khi lưu.','Project is locked. A manager must unlock it before saving.')}</p>`:''}
- <div class="review-evidence">${commentCard(c,{compact:true,translation:translationView(draft.translation),contextOpen})}${suggestion(c,labels,locked,position.can_manage)}</div>
- <form data-submit="collaboration:decision"><fieldset ${locked?'disabled':''} class="hitl-fields"><input type="hidden" name="label" value="${esc(draft.selected_label)}">
+ <div class="review-evidence">${commentCard(c,{compact:true,translation:translationView(draft.translation),contextOpen})}</div>
+ <form data-submit="collaboration:decision">${suggestion(c,labels,locked,position.can_manage)}<fieldset ${locked?'disabled':''} class="hitl-fields"><input type="hidden" name="label" value="${esc(draft.selected_label)}">
  <div class="hitl-label-heading"><label>${c.state==='api_only'?T('Sửa hoặc xác nhận nhãn','Change or confirm label'):T('Chọn nhãn','Choose a label')}</label><span>${c.requires_preliminary?T('Lưu lựa chọn độc lập','Save independent choice'):T('Bấm để lưu & chuyển tiếp','Click to save & advance')}</span></div>
  ${waiting?`<p class="info-banner">${T('Chờ nhãn sơ bộ để kiểm tra.','Waiting for a preliminary label.')}</p>`:''}
  ${invalid?`<p class="info-banner" role="alert">${T('Nhãn trong bản nháp đã ngừng dùng. Chọn nhãn đang dùng hoặc sửa cụm từ trước khi lưu.','Draft uses a disabled label. Choose an active label or update spans before saving.')}</p>`:''}

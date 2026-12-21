@@ -1,4 +1,5 @@
-import {contextOptions,modelOptions,runOptions,updateOptions,contextLabel} from '../../core/context-options.js';
+import {runWizard} from '../../core/run-wizard.js';
+import {runOptions,updateOptions,contextLabel} from '../../core/context-options.js';
 import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,scopeDraftKind} from '../../core/annotation-scope.js';
 import {state,DEMO} from '../../core/state.js';
 import {api,projectQuery,exportFile} from '../../core/api.js';
@@ -11,6 +12,7 @@ import {startAssistedRun,watchRun,watchedRuns,unwatch} from '../../core/run-watc
 import {progressCard,tickDelay,updateProgress} from './progress.js';
 import {groupPanel,groupFor,groupName,pairedRun} from './groups.js';
 
+let queuePage=0;
 let showGroups=false,preferredGroup='disagreement';
 const priorityKey=()=>scopeDraftKind('review-priority-'+runId,scopeId);
 let preparing=null,readyOnly=false,checking=false,nextCheck=0;
@@ -55,6 +57,14 @@ function reviewSummary(){
  const detail=remaining?counts:mine===rows.length?
   T(`Đã lưu nhãn của bạn cho ${mine} bình luận.`,mine===1?'Your label has been saved.':`Your labels for all ${mine} comments have been saved.`):
   T(`Cả ${rows.length} bình luận đã được duyệt. Bạn đã xác nhận ${mine} câu.`,`All ${rows.length} comments have been reviewed. You confirmed ${mine}.`);
+ const comparable=rows.filter(r=>typeof r.matches_suggestion==='boolean');
+ const matches=comparable.filter(r=>r.matches_suggestion).length;
+ const seconds=Math.round(rows.reduce((t,r)=>t+Number(r.review_seconds||0),0));
+ const stats=mine?`<div class="review-totals">
+ <div><b>${matches}</b>${T('Trùng gợi ý đã xem','Matched a shown label')}</div>
+ <div><b>${comparable.length-matches}</b>${T('Khác mọi gợi ý đã xem','Different from all shown')}</div>
+ <div><b>${mine-comparable.length}</b>${T('Không đối chiếu','No comparison')}</div>
+ <div><b>${Math.floor(seconds/60)}m ${seconds%60}s</b>${T('Thời gian bạn duyệt','Your review time')}</div></div>`:'';
  const actions=[];
  if(skippedCount)actions.push(btn(T('Duyệt câu đã bỏ qua','Review skipped comments'),'collaboration:reviewSkipped','primary','arrow'));
  if(waiting)actions.push(btn(T('Xem câu chờ phân xử','View pending adjudications'),'collaboration:pending',actions.length?'':'primary'));
@@ -68,7 +78,7 @@ function reviewSummary(){
  return `<section class="hitl-run-summary ${remaining?'is-pending':'is-complete'}" aria-labelledby="review-result" tabindex="-1">
   <div class="hitl-run-summary-icon">${icon(remaining?'clock':'check',30)}</div>
   <div role="status"><small>${T('Lượt','Run')} #${esc(runId)} · ${rows.length-remaining}/${rows.length} ${T('đã duyệt','reviewed')}</small>
-  <h2 id="review-result">${title}</h2><p>${detail}</p></div>
+  <h2 id="review-result">${title}</h2><p>${detail}</p></div>${stats}
   <div class="hitl-run-summary-actions">${actions.join('')}</div></section>`;
 }
 function showSummary(){
@@ -89,7 +99,7 @@ const viewState=()=>writeDraft(scopeDraftKind('pair-view',scopeId),{run_id:runId
 function defaultDraft(c){return {pair_id:c.id,run_id:runId,source_id:c.source_id,text:c.text,selected_label:c.mine.label||c.mine.preliminary_label||'',note:c.mine.note||'',action:c.requires_preliminary?'preliminary':'confirm',spans:structuredClone(c.my_spans||[]),picked:[],last_pick:null,revision:c.mine.revision,annotation_revision:c.annotation_revision,queue_filter:queueFilter,open:true};}
 export async function load(){
  if(DEMO)return;
- preparing=null;readyOnly=false;showGroups=false;preferredGroup='disagreement';
+ preparing=null;readyOnly=false;queuePage=0;showGroups=false;preferredGroup='disagreement';
  if(projectId!==state.workspace.project.id||scopeId!==annotationSourceId()){projectId=state.workspace.project.id;scopeId=annotationSourceId();runId='';queueFilter='all';current=null;pairDraft=null;lastSavedPairId=null;}
  const view=readDraft(scopeDraftKind('pair-view',scopeId));if(view){runId=view.run_id;queueFilter=view.queue_filter;}
  const saved=readDraft(scopeDraftKind('pair',scopeId));restorePairId=saved?.open?saved.pair_id:null;if(saved?.open){runId=saved.run_id;queueFilter=saved.queue_filter||'all';}
@@ -142,16 +152,24 @@ export function render(){
  if(preparing)return `<div class="workspace-focused">${heading(T('Chuẩn bị duyệt nhãn · HITL','Preparing review · HITL'),T('Theo dõi kết quả gán nhãn sơ bộ của lượt này.','Track model results for this run.'))}${sourceScopeBar('human-review')}
   <div class="run-picker"><label for="paired-run">${T('Lượt hỗ trợ','Assisted run')}</label><select id="paired-run">${data.runs.map(r=>`<option value="${r.id}" ${String(r.id)===String(runId)?'selected':''}>#${r.id} · ${r.count} ${T('bình luận','comments')}</option>`).join('')}</select></div>
   <div id="run-progress">${progressCard(preparing,state.workspace.project.can_manage&&!locked())}</div></div>`;
- const title=heading(T('Duyệt nhãn · HITL','Review labels · HITL'),T('Đọc bình luận, kiểm tra gợi ý và bấm nhãn để lưu.','Read the comment, check suggestions, and click a label to save.'),btn(state.workspace.project.can_manage?T('Quản lý nhãn','Label management'):T('Xem bộ nhãn','View labels'),'collaboration:manageLabels')+btn(T('Hướng dẫn','Guidelines'),'collaboration:guide'))+sourceScopeBar('human-review');
+ const title=heading(T('Duyệt nhãn · HITL','Review labels · HITL'),T('Xem bình luận, kiểm tra gợi ý và bấm nhãn để lưu.','Read the comment, check suggestions, and click a label to save.'),btn(state.workspace.project.can_manage?T('Quản lý nhãn','Label management'):T('Xem bộ nhãn','View labels'),'collaboration:manageLabels')+btn(T('Hướng dẫn','Guidelines'),'collaboration:guide'))+sourceScopeBar('human-review');
  if(DEMO)return `<div class="workspace-focused">${title}${empty(T('Duyệt hai gợi ý cần backend','Paired suggestions require the backend'),T('Mở backend để dùng dữ liệu, dự đoán và lịch sử duyệt thật.','Run the Django backend for real predictions and review history.'),`<a class="btn" href="#manual-annotation">${T('Gán nhãn thủ công','Manual annotation')}</a>`)}</div>`;
- if(data.blind)return `<div class="workspace-focused">${title}<div id="hitl-workspace-slot">${empty(T('Tiếp tục mẫu đang làm','Finish current blind sample'),T('Hoàn tất lượt độc lập đang mở trước khi nhận mẫu khác.','Complete the active independent sample before claiming another.'))}${(data.blind_pairs||[]).map(id=>btn(T('Mở mẫu đang làm','Open active sample'),'collaboration:open','primary','',`data-id="${id}"`)).join('')}</div></div>`;
+ if(data.blind)return `<div class="workspace-focused">${title}${!data.blind_pairs?.length?`<a class="btn primary" href="#budget">${T('Tiếp tục lượt độc lập','Continue blind review')}</a>`:''}<div id="hitl-workspace-slot">${empty(T('Tiếp tục mẫu đang làm','Finish current blind sample'),T('Hoàn tất lượt độc lập đang mở trước khi nhận mẫu khác.','Complete the active independent sample before claiming another.'))}${(data.blind_pairs||[]).map(id=>btn(T('Mở mẫu đang làm','Open active sample'),'collaboration:open','primary','',`data-id="${id}"`)).join('')}</div></div>`;
  return `<div class="workspace-focused">${title}<div id="hitl-progress">${progressMarkup()}</div>`+
  (state.workspace.project.is_demo?`<p class="hitl-demo-notice">${T('Dữ liệu minh họa · Không phải kết quả thực nghiệm.','Illustrative sample data · Not experimental results.')}</p>`:'')+
  `<div id="hitl-workspace-slot">${showGroups?groupPanel(selectedRun(),rows,eligibleReview,preferredGroup):current&&pairDraft?workspace(current,pairDraft,labelCatalog.labels,state.workspace.preferences,workspacePosition()):finishedQueue()&&!restorePairId?reviewSummary():empty(rows.length?T('Đang mở bình luận…','Opening comment…'):T('Chưa có lượt hỗ trợ gán nhãn','No assisted review runs yet'),T('Tạo lượt hỗ trợ hoặc mở Gán nhãn thủ công để bắt đầu mà chưa cần model/API.','Create an assisted run or open Manual annotation to start without a model/API.'),`<a class="btn" href="#manual-annotation">${T('Gán nhãn thủ công','Manual annotation')}</a>`)}</div>`+
  `<details class="annotation-extra hitl-queue"><summary>${T('Hàng đợi người duyệt','Review queue')} · ${rows.length} ${T('bình luận','comments')} <span id="hitl-queue-priority" class="hitl-priority-count">${priorityCount()}</span></summary><div id="hitl-queue-body">${humanQueue()}</div></details>`+
  `<details class="annotation-extra hitl-administration"><summary>${T('Cấu hình, phản hồi và báo cáo','Settings, feedback & reports')}</summary>${administration(data,runId)}</details></div>`;
 }
-function workspacePosition(){return {index:orderedQueue().findIndex(r=>r.id===current?.id)+1,total:rows.length,can_manage:state.workspace.project.can_manage};}
+function workspacePosition(){
+ const queue=orderedQueue(),index=queue.findIndex(r=>r.id===current?.id);
+ const start=Math.max(0,Math.min(index-3,queue.length-9));
+ const nearby=data.blind||current?.requires_preliminary||index<0?[]:queue.slice(start,start+9).map(r=>({
+  id:r.id,comment:r.comment_id,active:r.id===current.id,
+  status:reviewed(r)?'saved':skipped(r)?'skipped':r.review_state==='awaiting_adjudication'?'waiting':priorityDisagreement(r)?'different':'pending'
+ }));
+ return {nearby,index:index+1,total:queue.length,can_manage:state.workspace.project.can_manage};
+}
 function progressMarkup(){
  const count=rows.filter(reviewed).length;
  return `<div class="hitl-progress-rail"><div class="hitl-progress-count"><b>${count}<span> / ${rows.length}</span></b><span>${T('đã duyệt','reviewed')}</span></div><progress value="${count}" max="${Math.max(1,rows.length)}" aria-label="${T('Tiến độ duyệt nhãn','Review progress')}"></progress>
@@ -162,6 +180,7 @@ function priorityCount(){
  const count=rows.filter(priorityDisagreement).length;
  return count?`${count} ${T('bất đồng chờ duyệt','disagreements pending')}`:'';
 }
+const pageSize=50;
 function humanQueue(){
  const nMap=names(),hMap=humanStatus(),rMap=reviewStatus();
  const filtered=orderedQueue().filter(row=>{
@@ -171,7 +190,14 @@ function humanQueue(){
   if(queueFilter==='mine')return row.mine?.status==='confirmed';
   return row.review_state===queueFilter;
  });
- return `<div class="hitl-queue-toolbar"><label for="human-queue-filter">${T('Lọc hàng đợi','Filter queue')}</label><select id="human-queue-filter">${[['all',T('Tất cả','All')],['disagreement',T('Bất đồng chờ duyệt','Pending disagreements')],...(pairedRun(selectedRun())?['agreement','disagreement','local_confident','local_fallback','api_fallback','unavailable'].filter(k=>rows.some(r=>groupFor(r)===k)).map(k=>['group-'+k,groupName(k)]):[]),['awaiting_review',T('Chờ người duyệt','Awaiting review')],['awaiting_adjudication',T('Cần phân xử','Needs adjudication')],['mine',T('Tôi đã xác nhận','Confirmed by me')]].map(([v,n])=>`<option value="${v}" ${v===queueFilter?'selected':''}>${n}</option>`).join('')}</select></div><div class="table-wrap"><table><thead><tr><th>${T('Bình luận','Comment')}</th><th>${T('Gợi ý máy','Model suggestion')}</th><th>${T('Người duyệt','Reviewer')}</th><th>${T('Thao tác','Actions')}</th></tr></thead><tbody>${filtered.map(r=>`<tr ${current?.id===r.id?'aria-current="true"':''}><td data-label="${T('Bình luận','Comment')}">${esc(r.text)}</td><td data-label="${T('Gợi ý máy','Model suggestion')}">${priorityDisagreement(r)?`<strong class="hitl-priority-count">${nMap.disagreement}</strong>`:esc(nMap[r.state]||r.state)}</td><td data-label="${T('Người duyệt','Reviewer')}"><b>${esc(rMap[r.review_state])}</b><p>${esc(hMap[r.mine?.status]||T('Bạn chưa quyết định','Not yet decided'))}</p>${r.mine?.status==='confirmed'&&r.mine.label?badge(r.mine.label):''}${r.feedback_approved?`<small>${T('Đã duyệt dùng làm phản hồi','Approved for feedback')}</small>`:''}</td><td data-label="${T('Thao tác','Actions')}"><div class="table-actions">${btn(T('Mở duyệt','Review'),'collaboration:open','sm','',`data-id="${r.id}" title="${T('Duyệt / sửa nhãn','Review / edit label')}"`)}${state.workspace.project.can_manage?btn(T('Phản hồi','Feedback'),'collaboration:inspect','sm','',`data-id="${r.id}" title="${T('Xem nhãn người & duyệt phản hồi','Inspect human labels & approve feedback')}"`):''}${r.escalated&&r.can_adjudicate?btn(T('Phân xử','Adjudicate'),'collaboration:gold','sm','',`data-id="${r.id}"`):''}</div></td></tr>`).join('')||`<tr><td colspan="4">${T('Không có mẫu trong bộ lọc này.','No records match this filter.')}</td></tr>`}</tbody></table></div>`;
+ const pages=Math.max(1,Math.ceil(filtered.length/pageSize));
+ queuePage=Math.min(queuePage,pages-1);
+ const page=filtered.slice(queuePage*pageSize,(queuePage+1)*pageSize);
+ const pagination=pages<2?'':`<div class="auto-pagination">
+ ${btn(T('Trước','Previous'),'collaboration:page','sm','',`data-page="${queuePage-1}" ${!queuePage?'disabled':''}`)}
+ <span>${queuePage+1} / ${pages} · ${filtered.length} ${T('bình luận','comments')}</span>
+ ${btn(T('Tiếp','Next'),'collaboration:page','sm','',`data-page="${queuePage+1}" ${queuePage===pages-1?'disabled':''}`)}</div>`;
+ return `${pagination}<div class="hitl-queue-toolbar"><label for="human-queue-filter">${T('Lọc hàng đợi','Filter queue')}</label><select id="human-queue-filter">${[['all',T('Tất cả','All')],['disagreement',T('Bất đồng chờ duyệt','Pending disagreements')],...(pairedRun(selectedRun())?['agreement','disagreement','local_confident','local_fallback','api_fallback','unavailable'].filter(k=>rows.some(r=>groupFor(r)===k)).map(k=>['group-'+k,groupName(k)]):[]),['awaiting_review',T('Chờ người duyệt','Awaiting review')],['awaiting_adjudication',T('Cần phân xử','Needs adjudication')],['mine',T('Tôi đã xác nhận','Confirmed by me')]].map(([v,n])=>`<option value="${v}" ${v===queueFilter?'selected':''}>${n}</option>`).join('')}</select></div><div class="table-wrap"><table><thead><tr><th>${T('Bình luận','Comment')}</th><th>${T('Gợi ý máy','Model suggestion')}</th><th>${T('Người duyệt','Reviewer')}</th><th>${T('Thao tác','Actions')}</th></tr></thead><tbody>${page.map(r=>`<tr ${current?.id===r.id?'aria-current="true"':''}><td data-label="${T('Bình luận','Comment')}">${esc(r.text)}</td><td data-label="${T('Gợi ý máy','Model suggestion')}">${priorityDisagreement(r)?`<strong class="hitl-priority-count">${nMap.disagreement}</strong>`:esc(nMap[r.state]||r.state)}</td><td data-label="${T('Người duyệt','Reviewer')}"><b>${esc(rMap[r.review_state])}</b><p>${esc(hMap[r.mine?.status]||T('Bạn chưa quyết định','Not yet decided'))}</p>${r.mine?.status==='confirmed'&&r.mine.label?badge(r.mine.label):''}${r.feedback_approved?`<small>${T('Đã duyệt dùng làm phản hồi','Approved for feedback')}</small>`:''}</td><td data-label="${T('Thao tác','Actions')}"><div class="table-actions">${btn(T('Mở duyệt','Review'),'collaboration:open','sm','',`data-id="${r.id}" title="${T('Duyệt / sửa nhãn','Review / edit label')}"`)}${state.workspace.project.can_manage?btn(T('Phản hồi','Feedback'),'collaboration:inspect','sm','',`data-id="${r.id}" title="${T('Xem nhãn người & duyệt phản hồi','Inspect human labels & approve feedback')}"`):''}${r.escalated&&r.can_adjudicate?btn(T('Phân xử','Adjudicate'),'collaboration:gold','sm','',`data-id="${r.id}"`):''}</div></td></tr>`).join('')||`<tr><td colspan="4">${T('Không có mẫu trong bộ lọc này.','No records match this filter.')}</td></tr>`}</tbody></table></div>`;
 }
 function drawQueue(){
  const queue=document.querySelector('#hitl-queue-body'),priority=document.querySelector('#hitl-queue-priority');
@@ -397,8 +423,10 @@ export async function action(name,el,event){
   if(row)await action('open',{dataset:{id:row.id}});
   return;
  }
+ if(name==='page'){queuePage=Math.max(0,Number(el.dataset.page));drawQueue();return;}
+ if(name==='queueList')name='queue';
  if(['queue','saved','pending'].includes(name)){
-  if(name!=='queue'){queueFilter=name==='saved'?'mine':'awaiting_adjudication';viewState();drawQueue();}
+  if(name!=='queue'){queuePage=0;queueFilter=name==='saved'?'mine':'awaiting_adjudication';viewState();drawQueue();}
   const queue=document.querySelector('.hitl-queue');
   queue.open=true;queue.querySelector('summary').focus();queue.scrollIntoView({block:'start'});return;
  }
@@ -413,7 +441,7 @@ export async function action(name,el,event){
  if(name==='guide'){modal(T('Hướng dẫn gán nhãn','Annotation guidelines'),`<p>${esc(state.workspace.preferences.guidelines||current?.human_schema?.guidelines||T('Chọn nhãn theo quy tắc của dự án.','Select labels following project rules.'))}</p>${labelCatalog.labels.filter(l=>l.enabled).map(l=>`<p><b>${esc(l.name)}</b>: ${esc(l.description)}. ${esc(l.exclusions||'')}</p>`).join('')}<p>${T('Bấm nhãn hoặc Dùng gợi ý sẽ lưu ngay và chuyển mẫu sau khi lưu thành công. Thêm ghi chú/cụm từ trước khi chọn nhãn. Khi bất đồng, xem nhãn Local và API rồi chọn nhãn cuối; hệ thống ghi nhận lượt có hỗ trợ máy. Nhãn mới không tự được model hỗ trợ. Phím 1–9: chọn và lưu nhãn; Enter: lưu; Shift + Enter: lưu và tiếp tục.','Clicking a label or Accept suggestion saves and advances immediately after saving. Add notes/spans before picking a label. When models disagree, review Local and API then pick the final label. Keys 1–9: pick and save; Enter: save; Shift + Enter: save and advance.')}</p>`);return;}
  if(name==='next'||name==='previous'){await adjacent(name==='next'?1:-1);return;}
  if(name==='reopenLast'){dismissToast();if(lastSavedPairId)await openPair(lastSavedPairId);return;}
- if(name==='open'){await openPair(el.dataset.id);document.querySelector('#hitl-workspace-slot')?.scrollIntoView({block:'start'});return;}
+ if(name==='open'||name==='jump'){await openPair(el.dataset.id);document.querySelector('#hitl-workspace-slot')?.scrollIntoView({block:'start'});return;}
  if(name==='needsContext'){
   if(!current?.revealed||locked())return;
   persistDraft();pairDraft.action='needs_context';pairDraft.tools_open=true;drawPair();persistDraft();
@@ -444,7 +472,7 @@ export async function action(name,el,event){
  if(name==='report'){modal(T('Xuất báo cáo ghép cặp','Export paired experiment report'),`<form data-submit="collaboration:report">${field('runs',T('ID lượt cùng schema, cách nhau bằng dấu phẩy','Run IDs sharing this schema, comma-separated'),runId,'text','required')}<p>${T('So sánh trên cùng ID/hash; thiếu tham chiếu để metrics trống.','Compares matching IDs/hashes; missing references leave metrics empty.')}</p>${formEnd(T('Tải JSON','Download JSON'))}</form>`);return;}
  if(name==='expose'){persistDraft();await api(`studio/collaboration/pairs/${current.id}/expose`,{source_id:scopeId||null});await openPair(current.id,false);if(data.blind)await refresh();return;}
  if(name==='approve'){await api(`studio/collaboration/decisions/${el.dataset.id}/approve`,{});if(inspection)await action('inspect',{dataset:{id:inspection.id}});toast(T('Đã duyệt phản hồi.','Feedback approved.'));return;}
- if(name==='start'){modal(T('Tạo lượt phối hợp','New assisted run'),`<form data-submit="collaboration:start"><input type="hidden" name="source_id" value="${scopeId}">${modelOptions(data.models.filter(m=>m.compatibility.state==='compatible'),state.workspace.preferences,data.connections)}${contextOptions()}<p class="form-hint">${T('Tối đa 2.000 bình luận. Khi chọn API, nhà cung cấp nhận bình luận và trường ngữ cảnh đã chọn. Có thể phát sinh phí.','Up to 2,000 comments. The API provider receives comments and selected context. Charges may apply.')}</p>${formEnd(T('Bắt đầu','Start'))}</form>`);updateOptions(document.querySelector('form[data-submit="collaboration:start"]'));return;}
+ if(name==='start'){runWizard({origin:'collaboration',models:data.models.filter(m=>m.compatibility.state==='compatible'),connections:data.connections});return;}
  if(name==='gold'){persistDraft();inspection=await api(`studio/collaboration/pairs/${el.dataset.id}?adjudication=1${sourceQuery()}`);modal(T('Người thứ ba phân xử','Third-party adjudication'),`<p>${esc(inspection.text)}</p>${humanDecisions(inspection,false)}<form data-submit="collaboration:gold">${select('label',T('Nhãn cuối','Final label'),choices(inspection.schema.labels),'')}${textarea('note',T('Lý do bắt buộc','Required rationale'))}${formEnd(T('Lưu gold','Save gold'))}</form>`);return;}
  if(name==='dataset'){persistDraft();await api('studio/collaboration/dataset',{project,seed:42});await refresh();return;}
  if(name==='train'){const r=await api('studio/collaboration/train',{project,dataset_id:Number(el.dataset.id)});toast(T('Đã tạo job #'+r.job_id+'. Theo dõi ở Dữ liệu.','Job #'+r.job_id+' queued. Track it under Data.'));return;}
@@ -507,15 +535,17 @@ export async function submit(name,f,event){
   toast(v.action==='preliminary'?T('Đã lưu nhãn độc lập. Bạn có thể mở hai gợi ý.','Independent choice saved. You can now reveal suggestions.'):T('Đã lưu quyết định.','Decision saved.'));return;
  }
  if(name==='gold')await api(`studio/collaboration/pairs/${inspection.id}/adjudicate`,{...v,source_id:scopeId||null,revision:inspection.mine?.revision||0,annotation_revision:inspection.annotation_revision,gold_revision:inspection.gold_revision||0});
- if(name==='start'&&v.inference_mode==='manual'){closeModal();navigate('manual-annotation');return;}
- if(name==='start'){persistDraft();const r=await startAssistedRun(f,{...runOptions(f),project,connection_id:v.connection_id||null});runId=r.id;current=null;clearDraft(scopeDraftKind('pair',scopeId));viewState();}
+ if(name==='start'&&v.inference_mode==='manual'){selectAnnotationSource(v.source_id);closeModal();navigate('manual-annotation');return;}
+ if(name==='start'){persistDraft();const r=await startAssistedRun(f,{...runOptions(f),project,connection_id:v.connection_id||null});selectAnnotationSource(v.source_id);
+  sessionStorage.setItem('annotaflow.humanRun',JSON.stringify({project,id:r.id}));
+  current=null;pairDraft=null;}
  if(name==='activate')await api('studio/collaboration/activate',{...v,project,model_id:Number(f.dataset.id)});
  closeModal();await refresh();
 }
 export async function change(e){
  updateOptions(e.target.form);
  if(e.target.id==='annotation-source-scope'){if(state.busy){e.target.value=annotationSourceId();return;}state.busy=true;try{persistDraft();await decisionClock('pause').catch(()=>{});selectAnnotationSource(e.target.value);current=null;pairDraft=null;await refresh();}finally{state.busy=false;}return;}
- if(e.target.id==='human-queue-filter'){persistDraft();queueFilter=e.target.value;viewState();if(pairDraft){pairDraft.queue_filter=queueFilter;writeDraft(scopeDraftKind('pair',scopeId),pairDraft);}drawQueue();}
+ if(e.target.id==='human-queue-filter'){persistDraft();queuePage=0;queueFilter=e.target.value;viewState();if(pairDraft){pairDraft.queue_filter=queueFilter;writeDraft(scopeDraftKind('pair',scopeId),pairDraft);}drawQueue();}
  if(e.target.id==='paired-run'){persistDraft();if(current&&['blind','preliminary'].includes(current.mine.status)&&!current.mine.exposed_at){e.target.value=runId;toast(T('Hoàn tất hoặc bỏ qua mẫu độc lập trước khi đổi lượt.','Finish or skip the blind sample before switching runs.'));return;}await decisionClock('pause').catch(()=>{});clearDraft(scopeDraftKind('pair',scopeId));runId=e.target.value;current=null;pairDraft=null;viewState();await refresh();}
 }
 export function keyboard(e){

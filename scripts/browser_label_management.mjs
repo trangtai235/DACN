@@ -142,7 +142,7 @@ try{
  await submit(page);
  assert.match(await page.locator('[role=dialog] .form-error-slot').innerText(),/phiên khác/);
  assert.equal(await page.locator('[role=dialog] input[name=name]').inputValue(),'Tên đang soạn chưa lưu');
- await click(page,'[role=dialog] button[type="button"][data-action="ui:close"]');
+ await click(page,'[role=dialog] .modal-head button[data-action="ui:close"]');
  await reload(page);
  assert.match(await row(page,'FEEDBACK').innerText(),/Phiên khác đã lưu/);
  assert.match(await page.locator('.panel').filter({hasText:'Tương thích model'}).innerText(),/khác bộ nhãn|cần train|cần đánh giá|không ánh xạ/i);

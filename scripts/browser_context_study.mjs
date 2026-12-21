@@ -76,6 +76,7 @@ try{
  assert.equal(await page.locator('#study-results .study-counts').count(),1);
  await page.locator('#sidebar a[href="#human-review"]').click();
  await complete.waitFor();
+ await page.locator('#sidebar details:has(a[href="#context-study"])').evaluate(el=>el.open=true);
  await page.locator('#sidebar a[href="#context-study"]').click();
  const study=page.locator('.study-form');
  assert.equal(await page.locator('#annotation-source-scope').inputValue(),source);
@@ -128,10 +129,13 @@ try{
  assert.ok(await form.locator('[name=human_loop]').isChecked());
  assert.ok(!await form.locator('[name=few_shot]').isChecked());
  assert.equal(await form.locator('[name=context_mode] option').count(),4);
+ await form.locator('[type=submit]').click();
+ await form.locator('[type=submit]').click();
  await form.locator('[name=use_context]').uncheck();
  assert.ok(await form.locator('[name=context_mode]').isDisabled());
  await form.locator('[name=use_context]').check();
  await form.locator('[name=context_mode]').selectOption('video');
+ await form.locator('[type=submit]').click();
  await form.locator('[type=submit]').click();
  await page.waitForURL('**/#human-review');
  await page.locator('#run-progress .is-waiting').waitFor();

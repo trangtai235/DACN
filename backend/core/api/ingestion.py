@@ -13,6 +13,9 @@ def import_comments(request):
         except UnicodeDecodeError:raise ValueError('CSV cần mã hóa UTF-8 và cột text hoặc Comment.')
     else:rows=[r.strip() for r in text.splitlines() if r.strip()]
     if not rows or len(rows)>10000:raise ValueError('Cần từ 1 đến 10.000 bình luận.')
+    if p.get('preview') is True:
+        from studio.services.import_preview import summarize
+        return JsonResponse(summarize(project, ((text, '') for text in rows)))
     with transaction.atomic():
         source=Source.objects.create(project=project,name=str(p.get('name','Dữ liệu nhập'))[:200],kind='csv' if request.FILES else 'manual');count=0
         for text in rows:
@@ -20,7 +23,7 @@ def import_comments(request):
             if len(text)>20000:raise ValueError('Một bình luận vượt 20.000 ký tự.')
             _,created=Comment.objects.get_or_create(project=project,digest=hashlib.sha256(text.encode()).hexdigest(),defaults={'source':source,'text':text});count+=int(created)
         audit(project,request.user,'comments_imported',count=count)
-    return JsonResponse({'imported':count,'duplicates':len(rows)-count})
+    return JsonResponse({'imported':count,'duplicates':len(rows)-count,'source_id':source.pk})
 
 
 @api

@@ -3,7 +3,12 @@ import {T,esc} from './ui.js';
 import {refresh} from './events.js';
 
 const storageKey=()=>`annotaflow.annotationSource.${state.workspace.project.id}`;
-export const annotationSourceId=()=>sessionStorage.getItem(storageKey())||'';
+export function annotationSourceId(){
+ const id=sessionStorage.getItem(storageKey())||'';
+ if(!id||state.workspace.sources.some(s=>String(s.id)===id))return id;
+ sessionStorage.removeItem(storageKey());
+ return '';
+}
 export const annotationSource=()=>state.workspace.sources.find(s=>String(s.id)===annotationSourceId());
 export const sourceQuery=()=>annotationSourceId()?'&source='+encodeURIComponent(annotationSourceId()):'';
 export const scopeDraftKind=(kind,id=annotationSourceId())=>id?`${kind}.source.${id}`:kind;
@@ -20,7 +25,7 @@ export async function changeSourceScope({target}){
  try{selectAnnotationSource(target.value);await refresh();}
  finally{state.busy=false;}
 }
-export function sourceScopeBar(route){
+export function sourceScopeBar(){
  const selected=annotationSourceId();
- return `<div class="annotation-source-scope"><label for="annotation-source-scope">${T('Video / nguồn đang chọn','Active video / source')}</label><select id="annotation-source-scope"><option value="">${T('Toàn dự án','All project')}</option>${state.workspace.sources.map(s=>`<option value="${s.id}" ${String(s.id)===selected?'selected':''}>${esc(s.name)} · ${s.count} ${T('bình luận','comments')}</option>`).join('')}</select><a class="btn sm" href="#datasets">${T('Chọn video','Choose video')}</a>${route!=='human-review'?`<a class="btn sm" href="#human-review">${T('Duyệt gợi ý (HITL)','Review suggestions (HITL)')}</a>`:''}${route!=='manual-annotation'?`<a class="btn sm" href="#manual-annotation">${T('Gán thủ công','Manual annotation')}</a>`:''}</div>`;
+ return `<div class="annotation-source-scope"><label for="annotation-source-scope">${T('Nguồn dữ liệu','Data scope')}</label><select id="annotation-source-scope"><option value="">${T('Toàn dự án','All project')}</option>${state.workspace.sources.map(s=>`<option value="${s.id}" ${String(s.id)===selected?'selected':''}>${esc(s.name)} · ${s.count} ${T('bình luận','comments')}</option>`).join('')}</select><a class="btn sm link" href="#datasets">${T('Quản lý nguồn','Manage sources')}</a></div>`;
 }

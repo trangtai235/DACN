@@ -10,15 +10,26 @@ from studio.models import UserProfile
 def import_csv(request):
     p=request.POST;project=project_for(request,p['project'],True);writable(project);f=request.FILES.get('file')
     if not f or f.size>20*1024*1024:raise ValueError('Cần CSV UTF-8 tối đa 20 MB.')
-    folder=settings.PRIVATE_DATA/'uploads'/secrets.token_hex(12);folder.mkdir(parents=True);path=folder/'data.csv';path.write_bytes(f.read())
+    import io
+    content=f.read()
     try:
         import csv
-        with path.open(encoding='utf-8-sig',newline='') as h:header=next(csv.reader(h))
-    except (UnicodeDecodeError,StopIteration):raise ValueError('CSV cần có header và mã hóa UTF-8.')
+        reader=csv.DictReader(io.StringIO(content.decode('utf-8-sig'),newline=''))
+        header=reader.fieldnames or []
+    except (UnicodeDecodeError,csv.Error):raise ValueError('CSV cần có header và mã hóa UTF-8.')
     try:mapping=json.loads(p.get('mapping','{}'))
     except ValueError:raise ValueError('Mapping không hợp lệ.')
     if not isinstance(mapping,dict):raise ValueError('Mapping cần object.')
     if not any(v in header for v in (mapping.get('text','text'),'Comment')):raise ValueError('Không tìm thấy cột text / Comment hoặc cột đã chọn.')
+    if p.get('preview') == '1':
+        from studio.services.import_preview import summarize
+        try:
+            return JsonResponse(summarize(project, (
+                ((row.get(mapping.get('text','text')) or row.get('Comment') or '').strip(),
+                 (row.get(mapping.get('label','label')) or '').strip()) for row in reader)))
+        except csv.Error:
+            raise ValueError('Tệp CSV sai định dạng.')
+    folder=settings.PRIVATE_DATA/'uploads'/secrets.token_hex(12);folder.mkdir(parents=True);path=folder/'data.csv';path.write_bytes(content)
     source=Source.objects.create(project=project,name=str(p.get('name') or f.name)[:200],kind='csv',metadata={'columns':header,'mapping':mapping})
     job=enqueue(project,request.user,'import_csv',{'file_path':str(path),'source_id':source.id,'mapping':mapping});return JsonResponse({'job':report_job(job),'source_id':source.id})
 

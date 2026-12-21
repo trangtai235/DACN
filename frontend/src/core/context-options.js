@@ -77,6 +77,10 @@ export function runOptions(form){
  const active=!e.use_context.disabled&&e.use_context.checked;
  const fields=active?presets[values.context_mode]:[];
  delete values.context_mode;
+ if(e.limit&&!e.limit.disabled){
+  values.limit=e.limit.valueAsNumber;
+  values.unreviewed_only=e.unreviewed_only.checked;
+ }
  if(values.inference_mode==='local_first')values.confidence_threshold=Number(values.confidence_threshold)/100;
  return {...values,llm_first:!values.model_id&&!e.use_context.disabled,model_id:values.model_id||null,
   require_compatible_model:Boolean(values.model_id),use_context:active,context_fields:fields,

@@ -38,7 +38,7 @@ try{
  assert.equal(await page.locator('.yt-comment-text').count(),0);
  await action('reconnect').click();
  await status.locator('.is-waiting').waitFor();
- assert.equal(await status.locator('progress').getAttribute('max'),'3');
+ assert.equal(await status.locator('.run-meter progress').getAttribute('max'),'3');
  await capture('run-waiting');
  await status.getByText(/HTTP 429/).waitFor();
  assert.equal(await page.locator('.yt-comment-text').count(),0);
@@ -68,7 +68,7 @@ try{
  assert.equal(writes.filter(url=>url.endsWith('/retry')).length,2);
  await action('start').click();
  const create=page.locator('form[data-submit="collaboration:start"]');
- await create.locator('button[type=submit]').click();
+ for(let step=0;step<4;step++)await create.locator('button[type=submit]').click();
  await action('background').click();
  await page.waitForURL('**/#overview');
  const shortcut=page.locator('#run-watch button');

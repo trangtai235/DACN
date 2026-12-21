@@ -962,11 +962,11 @@
   color: var(--af-ink);
 }
 
-:root[data-theme="dark"] .schema-option:hover:not(:has(input:disabled)) {
+:root[data-theme="dark"] .schema-option:hover:not(:disabled) {
   background: color-mix(in srgb, var(--label-color, #3b82f6) 14%, var(--af-surface));
 }
 
-:root[data-theme="dark"] .schema-option:has(input:checked) {
+:root[data-theme="dark"] .schema-option.selected {
   background: color-mix(in srgb, var(--label-color, #3b82f6) 22%, var(--af-surface));
 }
 
