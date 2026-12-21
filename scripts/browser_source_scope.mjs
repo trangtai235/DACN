@@ -84,12 +84,14 @@ try{
  assert.equal(await page.locator('[role=dialog] select[name=source_id]').inputValue(),String(fixture.sources[2]));
  await page.locator('[role=dialog] button[type=submit]').click();await page.waitForURL('**/#human-review');await page.waitForLoadState('networkidle');await idle();
  assert.equal(await page.locator('#annotation-source-scope').inputValue(),String(fixture.sources[2]));
- await page.locator('.yt-comment-text').filter({hasText:'[Video C-1]'}).waitFor();
- assert.equal(await page.locator('#hitl-progress progress').getAttribute('max'),'1');
+ await page.locator('#run-progress .is-waiting').waitFor();
+ assert.equal(await page.locator('.yt-comment-text').count(),0);
+ assert.equal(await page.locator('#run-progress progress').getAttribute('max'),'1');
  const run=await page.locator('#paired-run').inputValue();
  const result=await (await page.request.get(base+`/api/studio/collaboration/runs/${run}?source=${fixture.sources[2]}`)).json();
  assert.deepEqual(result.rows.map(r=>r.comment_id),[fixture.comments[4]]);
  await annotate(3);
+ await page.locator('[data-action="collaboration:reviewManual"]').click();await idle();
  await page.locator('.yt-comment-text').filter({hasText:'[Video D-1]'}).waitFor();
  assert.equal(await page.locator('#paired-run').inputValue(),String(fixture.interrupted));
  assert.match(await page.locator('.hitl-suggestions').innerText(),/Lượt tạo gợi ý đã dừng/);
@@ -113,6 +115,8 @@ try{
  const dashboard=await (await page.request.get(base+`/api/studio/collaboration?project=${fixture.project}&source=${fixture.sources[3]}`)).json();
  const resumed=dashboard.runs.find(r=>String(r.id)===resumedRun);
  assert.ok(resumed.local_job);assert.equal(resumed.api_job,null);
+ await page.locator('#run-progress .is-waiting').waitFor();
+ await page.locator('[data-action="collaboration:previewDraft"]').click();await idle();
  assert.equal(await page.locator('#hitl-note').inputValue(),'Nháp khi model đã dừng');
  await page.reload();await attach();
  assert.equal(await page.locator('#paired-run').inputValue(),resumedRun);

@@ -1,0 +1,64 @@
+import {state,DEMO,T} from './state.js';
+import {api} from './api.js';
+import {readDraft,writeDraft} from './workspace-drafts.js';
+import {btn,toast} from './ui.js';
+
+export async function startAssistedRun(form,options){
+ const button=form.querySelector('[type=submit]'),original=button.innerHTML;
+ button.innerHTML=`<span class="run-spinner" aria-hidden="true"></span>${T('Đang tạo lượt…','Preparing run…')}`;
+ form.setAttribute('aria-busy','true');
+ try{return await api('studio/collaboration/start',{...options,request_key:crypto.randomUUID()});}
+ finally{button.innerHTML=original;form.removeAttribute('aria-busy');}
+}
+
+export async function runProgress(id,source){
+ const query=source?'?source='+encodeURIComponent(source):'';
+ const result=await api(`studio/collaboration/runs/${id}/progress${query}`,null,{timeoutMs:12000});
+ if(String(result.id)!==String(id)||String(result.scope_source_id||'')!==source)throw new Error(T('Lượt hoặc nguồn dữ liệu đã thay đổi.','Run or source changed.'));
+ return result;
+}
+
+// Store only run references and counts in this tab, scoped to the signed-in user and project.
+export const watchedRuns=()=>readDraft('background-runs')||[];
+export function unwatch(id,source){
+ const runs=watchedRuns(),next=runs.filter(r=>String(r.id)!==String(id)||r.source!==source);
+ if(next.length!==runs.length)writeDraft('background-runs',next);
+}
+export function watchRun(id,source,progress){
+ unwatch(id,source);
+ writeDraft('background-runs',[...watchedRuns(),{id,source,done:progress.total-progress.pending,total:progress.total}]);
+}
+export function watchMarkup(){
+ if(DEMO||!state.workspace?.project)return '';
+ return watchedRuns().map(r=>{
+  const status=r.finished?(r.failed?T('Cần kiểm tra','Needs attention'):T('Sẵn sàng duyệt','Ready for review')):
+   r.offline?T('Đang kết nối lại','Reconnecting'):T('Đang xử lý','Processing');
+  return btn(`${T('Lượt','Run')} #${Number(r.id)} · ${status} · ${Number(r.done)}/${Number(r.total)}`,'collaboration:watched','sm',r.finished?'arrow':'clock',`data-id="${Number(r.id)}" data-source="${Number(r.source)||''}"`);
+ }).join('');
+}
+let polling=false;
+async function pollBackground(){
+ if(DEMO||polling||state.busy||state.loading||document.hidden||!state.workspace?.project||!document.querySelector('#run-watch'))return;
+ const workspace=state.workspace;
+ polling=true;
+ try{
+  for(const item of watchedRuns().filter(r=>!r.finished)){
+   const {id,source}=item;
+   let result;
+   try{result=await runProgress(id,source);}
+   catch(error){if(error.status===404){if(workspace===state.workspace)unwatch(id,source);continue;}}
+   if(workspace!==state.workspace)return;
+   const runs=watchedRuns(),entry=runs.find(r=>r.id===id&&r.source===source);
+   if(!entry)continue;
+   entry.offline=!result;
+   if(result){
+    Object.assign(entry,{done:result.total-result.pending,total:result.total,finished:!result.active,failed:result.failed||!result.total});
+    if(entry.finished)toast(`${T('Lượt','Run')} #${id} · ${result.ready}/${result.total} ${T('bình luận có gợi ý','comments with suggestions')}`,Boolean(entry.failed),{duration:8000});
+   }
+   writeDraft('background-runs',runs);
+  }
+  const slot=document.querySelector('#run-watch');
+  if(slot&&workspace===state.workspace&&slot.innerHTML!==watchMarkup()&&!slot.contains(document.activeElement))slot.innerHTML=watchMarkup();
+ }finally{polling=false;}
+}
+if(!DEMO)setInterval(pollBackground,4000);

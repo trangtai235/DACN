@@ -1,8 +1,8 @@
-import {selectAnnotationSource} from '../../core/annotation-scope.js?v=7c51711665d0';
-import {state,DEMO,currentModel} from '../../core/state.js?v=7c51711665d0';
-import {api,projectQuery} from '../../core/api.js?v=7c51711665d0';
-import {refresh,navigate} from '../../core/events.js?v=7c51711665d0';
-import {T,esc,icon,heading,btn,panel,badge,empty,num,date,modal,closeModal,field,select,textarea,formEnd,toast,jobBadge,nativeRequired} from '../../core/ui.js?v=7c51711665d0';
+import {selectAnnotationSource} from '../../core/annotation-scope.js?v=19df18bdb4bb';
+import {state,DEMO,currentModel} from '../../core/state.js?v=19df18bdb4bb';
+import {api,projectQuery} from '../../core/api.js?v=19df18bdb4bb';
+import {refresh,navigate} from '../../core/events.js?v=19df18bdb4bb';
+import {T,esc,icon,heading,btn,panel,badge,empty,num,date,modal,closeModal,field,select,textarea,formEnd,toast,jobBadge,nativeRequired} from '../../core/ui.js?v=19df18bdb4bb';
 let projectId,sourceFilter='',sort='default';
 let tab='sources',page=1,query='',filter='all',sourceId='',data={rows:[],total:0},jobs=[];
 export async function load(){

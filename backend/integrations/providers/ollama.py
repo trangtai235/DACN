@@ -1,5 +1,5 @@
 import time,httpx
-from .base import prompt,result
+from .base import prompt,result,RateLimitError
 from integrations.secure_http import public_client
 from urllib.parse import urlsplit
 class OllamaAdapter:
@@ -8,6 +8,7 @@ class OllamaAdapter:
         local=urlsplit(connection.base_url).hostname in ('localhost','127.0.0.1','host.docker.internal')
         with (httpx.Client(timeout=180,follow_redirects=False,trust_env=False) if local else public_client(timeout=180)) as client:
             response=client.post(connection.base_url.rstrip('/')+'/api/chat',headers=headers,json={'model':connection.model,'messages':[{'role':'user','content':prompt(text,labels,sentence_only,prompt_context)}],'stream':False,'format':'json','options':{'temperature':0}})
+        if response.status_code==429:raise RateLimitError(response)
         if response.status_code!=200:raise ValueError(f'Ollama HTTP {response.status_code}; kiểm tra server và model đã tải.')
         try:
             data=response.json();raw=data['message']['content']

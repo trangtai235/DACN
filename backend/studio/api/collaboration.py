@@ -68,6 +68,17 @@ def start(request):
 
 @api
 @require_GET
+def progress(request, run_id):
+    run = get_object_or_404(AutoLabelRun.objects.select_related('project', 'local_job', 'llm_job'),
+                            pk=run_id, schema__isnull=False)
+    project_for(request, run.project_id)
+    visible(run.project, request.user)
+    source = resolve_source(run.project, request.GET.get('source'))
+    return JsonResponse(service.run_progress(run, source))
+
+
+@api
+@require_GET
 def pairs(request, run_id):
     run = get_object_or_404(AutoLabelRun, pk=run_id, schema__isnull=False); project_for(request, run.project_id)
     visible(run.project, request.user)
@@ -92,6 +103,7 @@ def pairs(request, run_id):
         review_state='awaiting_adjudication' if escalated else 'adjudicated' if gold else 'reviewed' if confirmed else 'awaiting_review'
         # Listing never reveals model labels before opening the dedicated flow.
         rows.append({'id': pair.id, 'comment_id': pair.comment_id,'source_id':pair.comment.source_id, 'text': pair.text, 'state': state,
+                     'has_suggestion': any(service.prediction_ready(pair, b) for b in ('local', 'api')),
                      'mine': decision_json(mine),
                      'escalated': escalated,'review_state':review_state,
                      'feedback_approved':(pair.comment_id,pair.text_hash) in approved_ids,

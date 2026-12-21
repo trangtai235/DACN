@@ -2,6 +2,7 @@ import {contextOptions,runOptions,updateOptions} from '../../core/context-option
 import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,changeSourceScope} from '../../core/annotation-scope.js';
 import {state,DEMO} from '../../core/state.js';
 import {api} from '../../core/api.js';
+import {startAssistedRun} from '../../core/run-watch.js';
 import {refresh,navigate} from '../../core/events.js';
 import {T,esc,heading,btn,panel,select,formEnd,modal,closeModal,toast,num,pct,date,nativeRequired} from '../../core/ui.js';
 
@@ -43,7 +44,7 @@ export function render(){
  let html=heading(T('Gán nhãn sơ bộ','Pre-labelling'),T('Chọn nguồn và ngữ cảnh. LLM gán nhãn sơ bộ để người duyệt giữ hoặc sửa.','Choose the source and context. Review or edit the LLM’s preliminary labels.'),actions)+sourceScopeBar('annotation');
  if(DEMO)return html+panel(T('Chạy trên backend','Run with the backend'),T('Mở source Django để chạy model, gọi API và lưu kết quả thực tế.','Run the Django source to execute models, call the API and store real results.'));
  html+=`<div class="auto-mode-banner"><span class="auto-dot" style="background:${listing.api_ready?'#159a82':'#527eb5'}"></span><div><b>${listing.api_ready?T('LLM sẵn sàng gán nhãn','LLM ready'):T('Chưa cấu hình API','No API configured')}</b><p>${listing.api_ready?esc(listing.connection)+' · '+T('Có thể chạy thêm mô hình cục bộ để so sánh. Gọi API có thể phát sinh phí.','You can also run a local model. API calls may incur charges.'):T('Thêm kết nối trong Mô hình & API hoặc chọn Gán thủ công. Nếu có mô hình cục bộ, bạn vẫn có thể dùng mô hình đó.','Add a connection in Models & API or choose Manual annotation. You can also use a local model if available.')}</p></div><a class="btn sm" href="#models">${T('Mô hình & API','Models & API')}</a></div>`;
- html+=`<div class="flow-callout"><div><b>${T('Lượt có người duyệt','Assisted reviews')}</b><p>${T('Lượt có bật HITL được lưu ở hàng đợi duyệt. Lịch sử bên dưới chỉ gồm lượt chạy tự động riêng.','HITL runs appear in the review queue. The history below contains standalone runs only.')}</p></div><a href="#human-review" class="btn">${T('Mở hàng đợi','Open queue')}</a></div>`;
+ html+=`<div class="flow-callout"><div><b>${T('Lượt có người duyệt','Assisted reviews')}</b><p>${T('Lượt HITL hiển thị tiến độ trước khi mở màn duyệt. Các lượt tự động riêng hiển thị bên dưới.','HITL shows progress before review. Standalone runs appear below.')}</p></div><a href="#human-review" class="btn">${T('Mở hàng đợi','Open queue')}</a></div>`;
  if(!run)return html+`<div class="auto-empty panel"><h2>${T('Chưa có lượt tự động riêng','No standalone runs')}</h2><p>${T('Nhập dữ liệu, chọn model rồi bắt đầu. Kết quả và biểu đồ sẽ xuất hiện tại đây.','Import data, choose a model and start. Results and charts will appear here.')}</p><a href="#datasets" class="btn">${T('Đến dữ liệu','Open data')}</a></div>`;
  html+=`<div class="auto-run-picker"><label for="auto-run">${T('Lượt chạy','Run')}</label><select id="auto-run">${listing.runs.map(r=>`<option value="${r.id}" ${r.id===run.id?'selected':''}>#${r.id} · ${date(r.created_at)} · ${r.count} ${T('bình luận','comments')} · ${r.llm?'ML + LLM':'ML Local'} (${r.use_context?T('Có ngữ cảnh','With context'):T('Không ngữ cảnh','No context')})</option>`).join('')}</select><a class="btn sm" href="/api/studio/auto-label/runs/${run.id}?download=csv${sourceQuery()}">${T('Tải kết quả CSV','Download CSV')}</a></div>`;
  html+=`<p class="form-hint">LLM: ${run.use_context?T('Có ngữ cảnh YouTube','With YouTube context'):T('Không dùng ngữ cảnh','No context')}</p><div class="auto-branches ${run.llm?'paired':''}">${branchCard(run,'local')}${branchCard(run,'llm')}</div>`+comparison(run);
@@ -69,10 +70,13 @@ export async function submit(name,form){
  if(name==='filter'){query=form.q.value;onlyDifferent=Boolean(form.different?.checked);page=1;await refresh();return;}
  if(name==='start'){
   const values=runOptions(form);
+  if(form.human_loop?.checked&&!values.model_id&&!listing.api_ready){
+   selectAnnotationSource(values.source_id||'');closeModal();navigate('manual-annotation');return;
+  }
   if(!values.model_id&&(!listing.api_ready||!form.human_loop.checked))throw new Error(T('Chọn mô hình cục bộ, cấu hình API cho HITL hoặc chuyển sang Gán thủ công.','Select a local model, set up an API for HITL, or switch to Manual annotation.'));
   if(form.human_loop?.checked){
    const project=state.workspace.project.id;
-   const result=await api('studio/collaboration/start',{...values,project,connection_id:listing.connection_id||null,request_key:crypto.randomUUID()});
+   const result=await startAssistedRun(form,{...values,project,connection_id:listing.connection_id||null});
    sessionStorage.setItem('annotaflow.humanRun',JSON.stringify({project,id:result.id}));
    selectAnnotationSource(values.source_id||'');closeModal();navigate('human-review');return;
   }

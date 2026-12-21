@@ -1,5 +1,5 @@
-import {icon} from '../../core/icons.js?v=7c51711665d0';
-import {state} from '../../core/state.js?v=7c51711665d0';
+import {icon} from '../../core/icons.js?v=19df18bdb4bb';
+import {state} from '../../core/state.js?v=19df18bdb4bb';
 
 export const authText = {
  vi: {

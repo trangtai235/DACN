@@ -1,4 +1,7 @@
 import json
+import math
+import re
+from datetime import datetime
 import time
 import uuid
 from copy import deepcopy
@@ -48,6 +51,64 @@ def branch_statuses(pair):
         result[branch]={'state':state,'job_state':job.status if job else None,'message':messages[state],
                         'can_resume':bool(config) and not active and state in ('interrupted','error','paused')}
     return result
+
+
+def failure_reason(error):
+    # Never send provider text, prompts, endpoint URLs or credentials to the polling UI.
+    message = str(error or '').lower()
+    status = re.search(r'http\s+([45]\d\d)\b', message)
+    if status:
+        return status.group(1)
+    if 'timeout' in message or 'kết nối' in message:
+        return 'connection'
+    if 'json' in message or 'nhãn' in message or 'hợp lệ' in message:
+        return 'invalid'
+    if 'cấu hình' in message or 'artifact' in message or 'khóa' in message:
+        return 'configuration'
+    return 'unknown'
+
+
+def run_progress(run, source):
+    """Count comments, not calls. A finished job may contain only failed predictions."""
+    jobs = {'local': run.local_job, 'api': run.llm_job}
+    active = {k: j for k, j in jobs.items() if j and j.status in ('queued', 'running')}
+    pairs = run.pairs.all()
+    if source:
+        pairs = pairs.filter(comment__source=source)
+    ready = pending = failed = wait = 0
+    retry = {'local': 0, 'api': 0}
+    reasons = {}
+    now = timezone.now()
+    # Skip comment text, context snapshots and model responses on every poll.
+    for local_id, api_id, local, api, local_error, api_error, finished, delay in pairs.values_list(
+            'local_prediction_id', 'api_prediction_id', 'branches__local__state', 'branches__api__state',
+            'branches__local__error', 'branches__api__error', 'branches__api__finished_at', 'branches__api__retry_after'):
+        usable = waiting = False
+        for key, pred, status, error in (('local', local_id, local, local_error), ('api', api_id, api, api_error)):
+            if pred and status == 'complete':
+                usable = True
+            elif jobs[key] and status in ('pending', 'running') and key in active:
+                waiting = True
+            elif jobs[key] and status in ('error', 'pending', 'running'):
+                retry[key] += 1
+                code = failure_reason(error) if status == 'error' else 'interrupted'
+                reason = f'{key}:{code}'
+                reasons[reason] = reasons.get(reason, 0) + 1
+                if key == 'api' and code == '429' and finished:
+                    elapsed = (now - datetime.fromisoformat(finished)).total_seconds()
+                    wait = max(wait, math.ceil((delay if isinstance(delay, int) else 60) - elapsed))
+        if waiting:
+            pending += 1
+        elif usable:
+            ready += 1
+        else:
+            failed += 1
+    return {'id': run.pk, 'scope_source_id': source.pk if source else None,
+            'total': ready + pending + failed, 'ready': ready, 'pending': pending, 'failed': failed,
+            'active': bool(active), 'queued': bool(active) and all(j.status == 'queued' for j in active.values()),
+            'stopping': any(j.cancel_requested for j in active.values()),
+            'cancelled': any(j and j.status == 'cancelled' for j in jobs.values()),
+            'retry': retry, 'reasons': reasons, 'retry_in': wait}
 
 
 def pair_state(pair, statuses=None, schema=None):
@@ -249,7 +310,8 @@ def run_branch(job, payload):
         except Exception as exc:
             with transaction.atomic():
                 pair = PredictionPair.objects.select_for_update().get(pk=pair.pk)
-                pair.branches[branch].update(state='error', error=str(exc)[:300] if isinstance(exc, ValueError) else 'Dịch vụ lỗi/timeout; chưa có nhãn.', finished_at=timezone.now().isoformat())
+                pair.branches[branch].update(state='error', error=str(exc)[:300] if isinstance(exc, ValueError) else 'Dịch vụ lỗi/timeout; chưa có nhãn.',
+                                             finished_at=timezone.now().isoformat(), retry_after=getattr(exc, 'retry_after', None))
                 pair.save(update_fields=['branches'])
     return {'run_id': run.id, 'branch': branch, 'errors': sum(p.branches[branch]['state'] == 'error' for p in run.pairs.all())}
 

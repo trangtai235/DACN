@@ -143,6 +143,50 @@ class CollaborationTests(TestCase):
         self.assertEqual(pair.branches['api']['state'], 'error')
         self.assertEqual(Prediction.objects.count(), 1)
 
+    def test_progress_counts_comments_and_keeps_provider_errors_private(self):
+        from integrations.providers.base import RateLimitError
+        from types import SimpleNamespace
+        other = Source.objects.create(project=self.project, name='Another video')
+        Comment.objects.create(project=self.project, source=other, text='More')
+        batch = self.batch(model_id=None, llm_first=True)
+        url = f'/api/studio/collaboration/runs/{batch.id}/progress'
+        queued = self.client.get(url).json()
+        self.assertTrue(queued['queued'])
+        self.assertEqual((queued['pending'], queued['ready'], queued['failed']), (2, 0, 0))
+        rate = RateLimitError(SimpleNamespace(headers={'Retry-After':'120'}))
+        rate.args = ('HTTP 429 do-not-disclose',)
+        with patch('studio.services.collaboration.api_predict', side_effect=[rate, {'label':'TOXIC'}]):
+            run_branch(batch.llm_job, {'run_id':batch.pk,'branch':'api'})
+        Job.objects.filter(pk=batch.llm_job_id).update(status='complete')
+        result = self.client.get(url).json()
+        self.assertFalse(result['active'])
+        self.assertEqual((result['pending'],result['ready'],result['failed']), (0,1,1))
+        self.assertEqual(result['reasons'], {'api:429':1})
+        self.assertTrue(0 < result['retry_in'] <= 120)
+        self.assertNotIn('do-not-disclose', str(result))
+        self.assertNotIn('TOXIC', str(result))
+        scoped = self.client.get(url, {'source':self.source.pk}).json()
+        self.assertEqual((scoped['total'],scoped['ready'],scoped['failed']), (1,0,1))
+        self.assertEqual(scoped['retry'], {'local':0, 'api':1})
+        self.assertFalse(PairDecision.objects.exists())
+        self.assertFalse(AIExposure.objects.exists())
+        outsider = User.objects.create_user(username='progress-other-project')
+        self.client.force_login(outsider)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_progress_dual_model_waits_for_both_and_handles_cancellation(self):
+        batch = self.batch()
+        url = f'/api/studio/collaboration/runs/{batch.id}/progress'
+        self.execute(batch, order=('local',))
+        Job.objects.filter(pk=batch.local_job_id).update(status='complete')
+        self.assertEqual(self.client.get(url).json()['pending'], 1)
+        Job.objects.filter(pk=batch.llm_job_id).update(status='cancelled')
+        progress = self.client.get(url).json()
+        self.assertTrue(progress['cancelled'])
+        self.assertFalse(progress['active'])
+        self.assertEqual(progress['ready'], 1)
+        self.assertEqual(progress['retry'], {'local':0,'api':1})
+
     def test_stale_text_context_and_schema_history(self):
         batch = self.batch(); pair = self.execute(batch)
         old = batch.schema.snapshot

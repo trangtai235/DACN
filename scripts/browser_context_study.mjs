@@ -134,7 +134,17 @@ try{
  await form.locator('[name=context_mode]').selectOption('video');
  await form.locator('[type=submit]').click();
  await page.waitForURL('**/#human-review');
- await page.locator('#hitl-progress').waitFor();
- await page.locator('[data-action="collaboration:sentence"]:disabled').first().waitFor();
+ await page.locator('#run-progress .is-waiting').waitFor();
+ assert.equal(await page.locator('.yt-comment-text').count(),0);
+ assert.equal(await page.locator('[data-action="collaboration:sentence"]').count(),0);
+ await inspect('preparing-en-dark');
+ await page.locator('[data-action="collaboration:background"]').click();
+ await page.waitForURL('**/#overview');
+ await page.locator('#run-watch button').waitFor();
+ await page.reload();
+ await page.locator('#run-watch button').click();
+ await page.locator('#run-progress .is-waiting').waitFor();
+ await page.locator('[data-action="collaboration:stopRun"]').click();
+ await page.locator('#run-status-title').filter({hasText:'Stopping'}).waitFor();
  assert.deepEqual(errors,[]);
 }finally{await browser.close();}

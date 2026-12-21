@@ -23,6 +23,44 @@ from studio.services.projects import ensure
                    SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
 class ContextStudyBrowserTests(StaticLiveServerTestCase):
     @patch('core.services.jobs.dispatch')
+    def test_wait_for_predictions_retry_and_background(self, dispatch):
+        from studio.services.collaboration import run_progress
+        owner = User.objects.create_user(username='progress-owner')
+        client = Client()
+        client.force_login(owner)
+        project = Project.objects.create(owner=owner, name='Kiểm thử tiến độ', is_demo=True)
+        Membership.objects.create(project=project, user=owner, role='manager')
+        prefs = ensure(project)
+        provider = ProviderConnection.objects.create(project=project, name='Offline fixture', kind='openai_compatible',
+            model='fixture', encrypted_key=encrypt('fixture-only'), base_url='https://api.example.com/v1')
+        prefs.active_connection = provider
+        prefs.save()
+        source = Source.objects.create(project=project, name='Video kiểm thử')
+        for i in range(3):
+            Comment.objects.create(project=project, source=source, text=f'Kiểm thử {i}')
+        start_run(project, owner, {'connection_id':provider.pk, 'model_id':None, 'llm_first':True})
+        ok = {'label':'NON_TOXIC'}
+        responses = [ValueError('HTTP 429')] * 3 + [ValueError('HTTP 503'), ok, ok, ok, ok, ok, ok]
+
+        # Let the browser see a queued snapshot, then finish the real worker with synthetic results.
+        def progress_then_work(run, scope):
+            progress = run_progress(run, scope)
+            if run.llm_job.status == 'queued':
+                run_branch(run.llm_job, {'run_id':run.pk, 'branch':'api'})
+                run.llm_job.status = 'complete'
+                run.llm_job.save(update_fields=['status'])
+            return progress
+
+        env = {**os.environ, 'ANNOTAFLOW_STUDY_SESSION': client.cookies['sessionid'].value}
+        with patch('studio.services.collaboration.run_progress',side_effect=progress_then_work), \
+             patch('studio.services.collaboration.api_predict',side_effect=responses) as predict:
+            result = subprocess.run(['node', str(settings.ROOT_DIR/'scripts/browser_run_progress.mjs'),
+                                     self.live_server_url], env=env, capture_output=True, encoding='utf-8', timeout=100)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(predict.call_count, 10)
+        self.assertEqual(Annotation.objects.count(), 2)
+
+    @patch('core.services.jobs.dispatch')
     def test_llm_first_human_edits_and_report(self, dispatch):
         owner = User.objects.create_user(username='review-manager')
         client = Client()
