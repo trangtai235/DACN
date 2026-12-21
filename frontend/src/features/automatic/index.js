@@ -5,7 +5,7 @@ import {state,DEMO} from '../../core/state.js';
 import {api} from '../../core/api.js';
 import {startAssistedRun} from '../../core/run-watch.js';
 import {refresh,navigate} from '../../core/events.js';
-import {T,esc,heading,btn,panel,select,formEnd,modal,closeModal,toast,num,pct,date,nativeRequired} from '../../core/ui.js';
+import {T,esc,heading,btn,panel,select,closeModal,toast,num,pct,date,nativeRequired} from '../../core/ui.js';
 
 let listing={runs:[],api_ready:false},detail=null,selected=null,projectId=null,page=1,onlyDifferent=false,query='',scopeId='';
 const active=job=>job&&['queued','running'].includes(job.status);

@@ -1,5 +1,5 @@
-import {api} from '../../core/api.js?v=51ceb0af1047';
-import {T,esc,num,badge} from '../../core/ui.js?v=51ceb0af1047';
+import {api} from '../../core/api.js?v=9e27dfbc565b';
+import {T,esc,num,badge} from '../../core/ui.js?v=9e27dfbc565b';
 
 async function jsonToCsv(file){
  if(file.size>20*1024*1024)throw new Error(T('Tệp tối đa 20 MB.','Maximum file size is 20 MB.'));

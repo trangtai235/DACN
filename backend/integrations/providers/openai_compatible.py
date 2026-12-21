@@ -1,4 +1,4 @@
-import time,httpx
+import time
 from .base import prompt,result,RateLimitError
 from integrations.secure_http import public_client
 class OpenAICompatibleAdapter:

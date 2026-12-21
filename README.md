@@ -96,6 +96,8 @@ docker compose up --build
 
 Windows có `START_WINDOWS.bat`. Docker dùng PostgreSQL 15 + Redis + Celery, cổng web chỉ localhost. Không chạy cả native và Docker cùng cổng 8000.
 
+Compose gắn `backend/artifacts/transformers/` ở chế độ chỉ đọc cho cả web và worker để tránh sao chép trọng số vào image. Nếu dùng ViHOS, hãy xác minh mô hình trên máy chủ theo [MODELS_VI.md](MODELS_VI.md) trước khi chạy. Image mặc định chỉ cài `requirements.txt`. Để suy luận bằng Transformers trong Docker, cần cài thêm `requirements/transformers.txt` trong image.
+
 ## Kiểm thử và giới hạn bàn giao
 
 Xem [docs/VERIFICATION.md](docs/VERIFICATION.md) và [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md). Backend local cần PostgreSQL thật; bản online tĩnh chỉ là demo trình duyệt, không có backend PostgreSQL được host kèm.

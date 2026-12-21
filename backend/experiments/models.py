@@ -1,6 +1,6 @@
 from django.db import models
 from django.conf import settings
-from core.models import Project,Comment,LABELS
+from core.models import Project,Comment
 class ModelRun(models.Model):
     algorithm=models.CharField(max_length=50,default='logistic_regression')
     test_path=models.CharField(max_length=500,blank=True)

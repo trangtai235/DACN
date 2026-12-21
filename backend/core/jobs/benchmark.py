@@ -3,8 +3,7 @@ import json,hashlib
 from pathlib import Path
 from django.db import transaction
 from django.conf import settings
-from core.models import Comment
-from experiments.models import BenchmarkRun,ModelRun
+from experiments.models import BenchmarkRun
 from experiments.training import read_csv,metrics
 from core.services.providers import local_predict,gemini_predict,model_for
 from integrations.models import ProviderConnection

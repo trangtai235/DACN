@@ -8,7 +8,7 @@ from core.models import audit
 from experiments.models import ReferenceLabel
 from experiments.training import metrics
 from reviewing.models import ReviewRun, ReviewTask
-from studio.services.adaptation import checksum, schema_labels
+from studio.services.adaptation import checksum
 from studio.services.collaboration import pair_state
 
 HEARTBEAT_CAP = 20.0

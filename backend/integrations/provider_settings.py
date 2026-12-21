@@ -1,7 +1,6 @@
 import hashlib
 import json
 import re
-from types import SimpleNamespace
 from django.conf import settings
 from django.core import signing
 from django.utils import timezone

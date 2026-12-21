@@ -1,5 +1,5 @@
 import {icon} from './icons.js';
-import {state,T,DEMO} from './state.js';
+import {state,T} from './state.js';
 export {icon,T};
 export const $=s=>document.querySelector(s);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -25,4 +25,3 @@ export function toast(message,error=false,opts={}){clearTimeout(toastTimer);cons
 export function download(data,name,type='application/json'){const url=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);}
 export function nativeRequired(){modal(T('Chạy bằng backend để sử dụng','Available in the backend edition'),`<div class="info-banner">${icon('info',18)}<span>${T('Bản online dùng dữ liệu minh họa. Tính năng này hoạt động trong source Django + PostgreSQL 15; không có kết quả API hoặc huấn luyện giả.','The online edition uses synthetic data. This feature runs in the Django + PostgreSQL 15 source; API and training results are never simulated.')}</span></div><div class="guide-step"><span>1</span><div>${T('Chạy trực tiếp trên Windows','Run natively on Windows')}<div class="code-block">RUN_NATIVE_WINDOWS.bat</div></div></div><div class="guide-step"><span>2</span><div>${T('Hoặc chạy Docker','Or use Docker')}<div class="code-block">START_WINDOWS.bat</div></div></div><p class="form-hint">${T('Xem QUICKSTART_VI.md và MODELS_VI.md trong source. Chạy backend để thử PhoBERT và XLM-R.','See QUICKSTART_VI.md and MODELS_VI.md in the source. Run the backend to try PhoBERT and XLM-R.')}</p>`,true);}
 export const jobBadge=s=>`<span class="badge ${s==='complete'?'green':s==='failed'?'red':s==='running'?'blue':'orange'}">${esc(s)}</span>`;
-export function formValues(f){const fd=new FormData(f);return Object.fromEntries(fd);}

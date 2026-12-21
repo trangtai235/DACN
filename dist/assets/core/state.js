@@ -3,7 +3,6 @@ const storedTheme=typeof localStorage!=='undefined'?localStorage.getItem('annota
 export const state={workspace:null,route:'overview',data:null,language:storedLang==='en'?'en':'vi',theme:storedTheme==='dark'?'dark':'light',busy:false,loading:false};
 export const DEMO=typeof document!=='undefined'?document.body.dataset.mode!=='api':true;
 export const T=(vi,en)=>state.language==='en'?(en||vi):vi;
-export const setWorkspace=value=>state.workspace=value;
 export const currentModel=()=>state.workspace?.models?.find(m=>m.id===state.workspace.preferences?.active_model_id)||state.workspace?.models?.[0];
 export function applyTheme(theme=state.theme){
  state.theme=theme==='dark'?'dark':'light';

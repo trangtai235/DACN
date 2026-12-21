@@ -1,4 +1,3 @@
-from pathlib import Path
 from django.views.decorators.http import require_http_methods
 from .common import *
 from studio.services.quality import quality

@@ -4,7 +4,7 @@ import {state,DEMO} from '../../core/state.js';
 import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js';
 import {api,projectQuery} from '../../core/api.js';
 import {refresh,repaint,navigate} from '../../core/events.js';
-import {T,esc,icon,heading,btn,panel,badge,empty,toast,labelName,modal,closeModal,field,formEnd} from '../../core/ui.js';
+import {T,esc,icon,heading,btn,panel,badge,empty,toast,labelName,closeModal} from '../../core/ui.js';
 let row=null,labels=[],preferences={},sentence,spans=[],picked=new Set(),lastPick=null,note='',history=[],lastSaved=null,goldDraft=null,openedAt=Date.now();
 let expectedRevision=0,scopeId='',projectId=null;
 let autoSave=typeof localStorage!=='undefined'&&localStorage.getItem('annotaflow.manualAutoSave')==='1';

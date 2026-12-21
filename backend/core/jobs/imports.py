@@ -1,6 +1,6 @@
-import csv,io,json,hashlib
+import csv,io,hashlib
 from pathlib import Path
-from core.models import Source,Comment,Prediction
+from core.models import Source,Comment
 from studio.services.projects import labels_for,writable,mutation_guard
 from django.db import transaction
 from .runner import tick

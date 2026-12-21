@@ -1,6 +1,6 @@
 from django.db import models
 from django.conf import settings
-from core.models import Project,Comment,LABELS
+from core.models import Project,Comment
 class ReviewRun(models.Model):
     grouping_strategy=models.CharField(max_length=32,default='legacy_ai_human')
     input_snapshot=models.JSONField(default=dict)

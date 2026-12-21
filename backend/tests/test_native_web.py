@@ -6,6 +6,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -93,9 +94,36 @@ class NativeWebTests(SimpleTestCase):
         finally:
             listener.server_close()
 
-    def test_build_frontend_skips_when_up_to_date(self):
-        self.assertTrue(build_frontend.build(force=True, quiet=True))
-        self.assertFalse(build_frontend.build(force=False, quiet=True))
+    def test_build_frontend_bundles_styles_once_and_skips_when_up_to_date(self):
+        with TemporaryDirectory() as tmp, patch.object(build_frontend, 'ROOT', Path(tmp)):
+            root = Path(tmp)
+            shutil.copytree(settings.ROOT_DIR / 'frontend', root / 'frontend')
+            self.assertTrue(build_frontend.build(force=True, quiet=True))
+            self.assertFalse(build_frontend.build(force=False, quiet=True))
+            assets = root / 'dist/assets'
+            bundle = assets / 'styles/bundle.css'
+            self.assertEqual(list(assets.rglob('*.css')), [bundle])
+            html = (root / 'dist/index.html').read_text(encoding='utf-8')
+            self.assertEqual(html.count('rel="stylesheet"'), 1)
+            self.assertIn('/assets/styles/bundle.css?v=', html)
+            source = (root / 'frontend/index.html').read_text(encoding='utf-8')
+            styles = sorted((root / 'frontend/src/styles').glob('*.css'),
+                            key=lambda css: source.index('/assets/styles/' + css.name))
+            expected = [f'/* === {css.name} === */\n' + css.read_text(encoding='utf-8-sig').strip()
+                        for css in styles]
+            self.assertEqual(bundle.read_text(encoding='utf-8'), '\n'.join(expected) + '\n')
+
+    def test_missing_stylesheet_does_not_replace_working_build(self):
+        with TemporaryDirectory() as tmp, patch.object(build_frontend, 'ROOT', Path(tmp)):
+            root = Path(tmp)
+            shutil.copytree(settings.ROOT_DIR / 'frontend', root / 'frontend')
+            build_frontend.build(quiet=True)
+            bundle = root / 'dist/assets/styles/bundle.css'
+            original = bundle.read_bytes()
+            (root / 'frontend/src/styles/base.css').unlink()
+            with self.assertRaises(FileNotFoundError):
+                build_frontend.build(quiet=True)
+            self.assertEqual(bundle.read_bytes(), original)
 
     def test_wait_for_backend_detects_live_server_and_server_exit(self):
         class SessionHandler(BaseHTTPRequestHandler):

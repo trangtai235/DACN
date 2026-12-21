@@ -1,12 +1,10 @@
 import json,os
-from pathlib import Path
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand,CommandError
 from django.db import transaction
 from django.utils import timezone
 from core.models import Project,Membership,Source,Comment,audit
-from experiments.models import ModelRun
 from reviewing.models import ReviewRun
 class Command(BaseCommand):
     help='Create an explicit synthetic demo project and three users; never overwrite existing passwords.'

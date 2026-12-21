@@ -1,9 +1,9 @@
-import {state,DEMO} from '../../core/state.js?v=51ceb0af1047';
-import {api,projectQuery} from '../../core/api.js?v=51ceb0af1047';
-import {T,esc,icon,heading,num,pct,btn,date} from '../../core/ui.js?v=51ceb0af1047';
-import {navigate} from '../../core/events.js?v=51ceb0af1047';
-import {annotationSourceId,selectAnnotationSource,sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=51ceb0af1047';
-export {changeSourceScope as change} from '../../core/annotation-scope.js?v=51ceb0af1047';
+import {state,DEMO} from '../../core/state.js?v=9e27dfbc565b';
+import {api,projectQuery} from '../../core/api.js?v=9e27dfbc565b';
+import {T,esc,icon,heading,num,pct,btn,date} from '../../core/ui.js?v=9e27dfbc565b';
+import {navigate} from '../../core/events.js?v=9e27dfbc565b';
+import {annotationSourceId,selectAnnotationSource,sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=9e27dfbc565b';
+export {changeSourceScope as change} from '../../core/annotation-scope.js?v=9e27dfbc565b';
 
 let summary={};
 export const metrics=()=>summary;

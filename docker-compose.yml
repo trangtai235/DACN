@@ -40,6 +40,7 @@ services:
         condition: service_healthy
     volumes:
       - private_data:/app/backend/private_data
+      - ./backend/artifacts/transformers:/app/backend/artifacts/transformers:ro
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/session',timeout=5)"]
       interval: 10s
@@ -65,6 +66,7 @@ services:
         condition: service_healthy
     volumes:
       - private_data:/app/backend/private_data
+      - ./backend/artifacts/transformers:/app/backend/artifacts/transformers:ro
     restart: unless-stopped
 volumes:
   postgres_data:

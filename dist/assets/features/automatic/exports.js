@@ -1,9 +1,9 @@
-import {state,DEMO} from '../../core/state.js?v=51ceb0af1047';
-import {api,projectQuery,exportFile} from '../../core/api.js?v=51ceb0af1047';
-import {refresh} from '../../core/events.js?v=51ceb0af1047';
-import {sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=51ceb0af1047';
-import {changeSourceScope} from '../../core/annotation-scope.js?v=51ceb0af1047';
-import {T,heading,panel,esc,date,icon,select,toast,num,badge,btn} from '../../core/ui.js?v=51ceb0af1047';
+import {state,DEMO} from '../../core/state.js?v=9e27dfbc565b';
+import {api,projectQuery,exportFile} from '../../core/api.js?v=9e27dfbc565b';
+import {refresh} from '../../core/events.js?v=9e27dfbc565b';
+import {sourceQuery,sourceScopeBar} from '../../core/annotation-scope.js?v=9e27dfbc565b';
+import {changeSourceScope} from '../../core/annotation-scope.js?v=9e27dfbc565b';
+import {T,heading,panel,esc,date,icon,select,toast,num,badge,btn} from '../../core/ui.js?v=9e27dfbc565b';
 let requestId=0;
 let runs=[],exportMeta={formats:[],history:[]};
 const formatNames={json_sentence:'Sentence JSON',jsonl:'Full JSONL',csv_sentence:'Sentence CSV',

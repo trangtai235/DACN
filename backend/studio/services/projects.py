@@ -1,5 +1,3 @@
-import re
-from django.db import transaction
 from django.shortcuts import get_object_or_404
 from core.models import Source
 from studio.models import ProjectSettings,ProjectLabel

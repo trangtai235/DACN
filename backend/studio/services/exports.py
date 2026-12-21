@@ -1,8 +1,6 @@
 """Interchange formats implemented against a single offset-preserving record schema."""
 import csv,io,json,re,xml.etree.ElementTree as ET
-from collections import Counter
 from openpyxl import Workbook
-from studio.models import Annotation,GoldAnnotation
 from studio.services.projects import labels_for,ensure
 FORMATS={
  'conll':('CoNLL BIO','conll','text/plain'), 'conll_full':('CoNLL offsets','tsv','text/tab-separated-values'),

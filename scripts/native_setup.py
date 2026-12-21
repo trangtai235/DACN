@@ -1,7 +1,7 @@
 """Interactive, localhost PostgreSQL 15-18 setup. Administrator password is never stored."""
 from pathlib import Path
 from getpass import getpass
-import os,re,secrets
+import re,secrets
 import psycopg
 from psycopg import sql
 from dotenv import dotenv_values

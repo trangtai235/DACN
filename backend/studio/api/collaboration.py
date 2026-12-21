@@ -2,11 +2,10 @@
 import re
 from django.http import Http404
 from .common import *
-from experiments.models import ModelRun, ReferenceLabel
-from integrations.models import ProviderConnection
+from experiments.models import ModelRun
 from reviewing.models import ReviewTask
 from studio.services import collaboration as service
-from studio.services.adaptation import current_schema, compatibility, readiness, freeze_dataset, schema_labels, checksum
+from studio.services.adaptation import current_schema, compatibility, readiness, freeze_dataset
 from core.services.jobs import enqueue
 from core.services.youtube_context import clean_video_description
 from studio.services.adaptation import PROMPT_VERSION

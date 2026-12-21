@@ -2,10 +2,8 @@
 import csv, hashlib, json, time, unicodedata
 from pathlib import Path
 import joblib
-import numpy as np
 from sklearn.pipeline import Pipeline
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, precision_recall_fscore_support, confusion_matrix, classification_report
 
 def canonical(text):

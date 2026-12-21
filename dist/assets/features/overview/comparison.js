@@ -1,9 +1,9 @@
-import {state,DEMO} from '../../core/state.js?v=51ceb0af1047';
-import {heading,T,empty,num} from '../../core/ui.js?v=51ceb0af1047';
-import {sourceScopeBar} from '../../core/annotation-scope.js?v=51ceb0af1047';
-import {runTable,agreement,action,load as loadMetrics,metrics} from './index.js?v=51ceb0af1047';
+import {state,DEMO} from '../../core/state.js?v=9e27dfbc565b';
+import {heading,T,empty,num} from '../../core/ui.js?v=9e27dfbc565b';
+import {sourceScopeBar} from '../../core/annotation-scope.js?v=9e27dfbc565b';
+import {runTable,agreement,action,load as loadMetrics,metrics} from './index.js?v=9e27dfbc565b';
 export {action};
-export {changeSourceScope as change} from '../../core/annotation-scope.js?v=51ceb0af1047';
+export {changeSourceScope as change} from '../../core/annotation-scope.js?v=9e27dfbc565b';
 let data={};
 export async function load(){
  await loadMetrics();

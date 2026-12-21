@@ -1,9 +1,7 @@
 from core.services.collection import collection_limit
-from pathlib import Path
 from reviewing.models import ReviewTask
 from .common import *
 from core.services.jobs import enqueue
-from studio.models import UserProfile
 
 @api
 @require_POST

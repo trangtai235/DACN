@@ -7,8 +7,7 @@ from integrations.models import ProviderConnection
 from integrations.registry import predict,snapshot
 from studio.services.projects import labels_for,writable,mutation_guard
 from .runner import tick
-from .pinning import pin,file_hash,connection_identity
-from pathlib import Path
+from .pinning import pin,connection_identity
 
 def run(job,p):
     writable(job.project);provider=p.get('provider','local');labels=labels_for(job.project);keys={x['key'] for x in labels}

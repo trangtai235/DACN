@@ -3,7 +3,6 @@ import hashlib
 import json
 from collections import Counter
 from django.db import transaction
-from django.db.models import Max
 from experiments.training import canonical
 from experiments.models import ReferenceLabel
 from studio.models import LabelSchema, FeedbackApproval, DataPartition, FeedbackDataset

@@ -1,4 +1,4 @@
-import hashlib,json
+import hashlib
 from pathlib import Path
 from .runner import tick
 

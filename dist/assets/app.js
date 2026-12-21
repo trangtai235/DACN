@@ -1,21 +1,21 @@
-import {state,DEMO,T,applyTheme} from './core/state.js?v=51ceb0af1047';
-import {watchMarkup} from './core/run-watch.js?v=51ceb0af1047';
-import {api,boot} from './core/api.js?v=51ceb0af1047';
-import {configureRefresh,navigate} from './core/events.js?v=51ceb0af1047';
-import {icon,esc,toast,dismissToast,modal,closeModal,btn,nativeRequired} from './core/ui.js?v=51ceb0af1047';
-import * as auth from './features/auth/index.js?v=51ceb0af1047';
+import {state,DEMO,T,applyTheme} from './core/state.js?v=9e27dfbc565b';
+import {watchMarkup} from './core/run-watch.js?v=9e27dfbc565b';
+import {api,boot} from './core/api.js?v=9e27dfbc565b';
+import {configureRefresh,navigate} from './core/events.js?v=9e27dfbc565b';
+import {icon,esc,toast,dismissToast,modal,closeModal,btn,nativeRequired} from './core/ui.js?v=9e27dfbc565b';
+import * as auth from './features/auth/index.js?v=9e27dfbc565b';
 const features={
- comparison:()=>import('./features/overview/comparison.js?v=51ceb0af1047'),
- 'context-study':()=>import('./features/context-study/index.js?v=51ceb0af1047'),
- projects:()=>import('./features/projects/index.js?v=51ceb0af1047'),overview:()=>import('./features/overview/index.js?v=51ceb0af1047'),
- datasets:()=>import('./features/datasets/index.js?v=51ceb0af1047'),annotation:()=>import('./features/automatic/index.js?v=51ceb0af1047'),
- models:()=>import('./features/models/index.js?v=51ceb0af1047'),evaluation:()=>import('./features/evaluation/index.js?v=51ceb0af1047'),
- exports:()=>import('./features/automatic/exports.js?v=51ceb0af1047'),'project-settings':()=>import('./features/project-settings/index.js?v=51ceb0af1047'),
- quality:()=>import('./features/quality/index.js?v=51ceb0af1047'),versions:()=>import('./features/versions/index.js?v=51ceb0af1047'),
- members:()=>import('./features/members/index.js?v=51ceb0af1047'),account:()=>import('./features/account/index.js?v=51ceb0af1047'),
- collaboration:()=>import('./features/collaboration/index.js?v=51ceb0af1047'),'human-review':()=>import('./features/collaboration/index.js?v=51ceb0af1047'),
- 'manual-annotation':()=>import('./features/annotation/index.js?v=51ceb0af1047'),'label-management':()=>import('./features/label-management/index.js?v=51ceb0af1047'),
- budget:()=>import('./features/budget/index.js?v=51ceb0af1047')
+ comparison:()=>import('./features/overview/comparison.js?v=9e27dfbc565b'),
+ 'context-study':()=>import('./features/context-study/index.js?v=9e27dfbc565b'),
+ projects:()=>import('./features/projects/index.js?v=9e27dfbc565b'),overview:()=>import('./features/overview/index.js?v=9e27dfbc565b'),
+ datasets:()=>import('./features/datasets/index.js?v=9e27dfbc565b'),annotation:()=>import('./features/automatic/index.js?v=9e27dfbc565b'),
+ models:()=>import('./features/models/index.js?v=9e27dfbc565b'),evaluation:()=>import('./features/evaluation/index.js?v=9e27dfbc565b'),
+ exports:()=>import('./features/automatic/exports.js?v=9e27dfbc565b'),'project-settings':()=>import('./features/project-settings/index.js?v=9e27dfbc565b'),
+ quality:()=>import('./features/quality/index.js?v=9e27dfbc565b'),versions:()=>import('./features/versions/index.js?v=9e27dfbc565b'),
+ members:()=>import('./features/members/index.js?v=9e27dfbc565b'),account:()=>import('./features/account/index.js?v=9e27dfbc565b'),
+ collaboration:()=>import('./features/collaboration/index.js?v=9e27dfbc565b'),'human-review':()=>import('./features/collaboration/index.js?v=9e27dfbc565b'),
+ 'manual-annotation':()=>import('./features/annotation/index.js?v=9e27dfbc565b'),'label-management':()=>import('./features/label-management/index.js?v=9e27dfbc565b'),
+ budget:()=>import('./features/budget/index.js?v=9e27dfbc565b')
 };
 const modules=new Map();
 async function featureFor(name){
@@ -24,7 +24,7 @@ async function featureFor(name){
  if(!modules.has(key))modules.set(key,features[key]().catch(error=>{modules.delete(key);throw error;}));
  return modules.get(key);
 }
-import {nav,navigation} from './core/navigation.js?v=51ceb0af1047';
+import {nav,navigation} from './core/navigation.js?v=9e27dfbc565b';
 let signed=false,currentFeature,refreshing=false,routeLoading=false,routeFailure=null,renderedRoute=null,workspaceLoadedAt=0;
 const routeName=()=>location.hash.slice(1)||'overview';
 async function refresh(route,reload=true,{reuseWorkspace=false}={}){
