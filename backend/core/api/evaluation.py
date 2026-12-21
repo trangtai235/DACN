@@ -23,16 +23,47 @@ def export(request):
 @api
 @require_POST
 def import_references(request):
+    from studio.services.projects import label_for, mutation_guard, resolve_source
+
     project=project_for(request,request.POST['project'],True)
     if in_blind(project,request.user):raise PermissionError('Hoàn tất lượt mù trước khi nhập tham chiếu.')
     f=request.FILES.get('file')
     if not f or f.size>5*1024*1024:raise ValueError('Cần CSV id,label tối đa 5 MB.')
-    rows=list(csv.DictReader(io.StringIO(f.read().decode('utf-8-sig'))));count=0
+    rows = {}
+    try:
+        reader = csv.reader(io.StringIO(f.read().decode('utf-8-sig'), newline=''), strict=True)
+        if next(reader, None) != ['id', 'label']:
+            raise ValueError('CSV tham chiếu cần đúng hai cột theo thứ tự id,label.')
+        for row in reader:
+            if not row:
+                continue
+            if len(row) != 2 or not row[1].strip():
+                raise ValueError(f'Dòng {reader.line_num} cần đúng hai giá trị id,label.')
+            raw_id = row[0].strip()
+            if not re.fullmatch(r'[0-9]{1,19}', raw_id) or not 0 < int(raw_id) < 2**63:
+                raise ValueError(f'ID bình luận ở dòng {reader.line_num} không hợp lệ.')
+            comment_id = int(raw_id)
+            if comment_id in rows:
+                raise ValueError(f'ID bình luận {comment_id} bị trùng trong CSV.')
+            rows[comment_id] = row[1].strip()
+    except UnicodeDecodeError:
+        raise ValueError('CSV tham chiếu cần dùng mã hóa UTF-8.')
+    except csv.Error:
+        raise ValueError('Cấu trúc CSV tham chiếu không hợp lệ.')
+    if not rows:
+        raise ValueError('CSV chưa có nhãn tham chiếu.')
+    count = 0
     with transaction.atomic():
-        for row in rows:
-            c=get_object_or_404(Comment,project=project,pk=int(row['id']));label=row['label']
-            from studio.services.projects import label_for
-            label_for(project,label)
+        # Share the project lock with start_run so references cannot race a new prediction.
+        mutation_guard(project, request.user, True)
+        source = resolve_source(project, request.POST.get('source'))
+        comments = project.comments.all()
+        if source:
+            comments = comments.filter(source=source)
+        for label in set(rows.values()):
+            label_for(project, label)
+        for comment_id, label in rows.items():
+            c = get_object_or_404(comments, pk=comment_id)
             if c.prediction_pairs.exists():raise ValueError('Nhập tham chiếu trước khi chạy điều kiện có AI.')
             if c.first_frozen_at:raise ValueError('Nhập và khóa tham chiếu trước khi có lượt đầu để hạn chế rò rỉ đánh giá.')
             ReferenceLabel.objects.update_or_create(comment=c,defaults={'label':label,'created_by':request.user,'provenance':'CSV tham chiếu do nhóm cung cấp'});count+=1

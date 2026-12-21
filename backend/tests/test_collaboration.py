@@ -200,6 +200,9 @@ class CollaborationTests(TestCase):
 
     def test_cross_project_and_binary_model_incompatible(self):
         ProjectLabel.objects.create(project=self.project, key='SPAM', name='Quảng cáo')
+        with self.assertRaisesMessage(ValueError, 'không khớp bộ nhãn'):
+            self.batch(require_compatible_model=True)
+        self.assertFalse(self.project.auto_label_runs.exists())
         batch = self.batch(); pair = batch.pairs.get()
         self.assertEqual(pair_state(pair), 'incompatible'); self.assertIsNone(batch.local_job)
         self.assertIsNotNone(batch.llm_job)

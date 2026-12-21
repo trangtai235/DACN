@@ -1,3 +1,4 @@
+import {showContext} from '../../core/context-options.js';
 import {T,esc,icon} from '../../core/ui.js';
 import {commentCard} from '../annotation/comment-card.js';
 
@@ -11,6 +12,8 @@ export function translationView(value){
  return `<div id="hitl-translation" class="comment-translation" aria-live="polite">${complete?`<details open><summary>${T('Bản dịch tiếng Việt','Vietnamese translation')}</summary><p class="comment-translation-text">${esc(value.translated_text)}</p><small>${T('Dịch máy','Machine translation')} · ${esc(value.provider)} · ${esc(value.model)}. ${T('Gán nhãn và cụm từ vẫn dựa trên bản gốc.','Labels and spans still apply to the original text.')}</small></details>`:`${button(running?T('Đang dịch…','Translating…'):value?.error?T('Thử dịch lại','Retry translation'):T('Dịch sang tiếng Việt','Translate to Vietnamese'), 'translate', `${running?'disabled':''} title="${T('Dùng API của dự án','Uses project API')}"`,'sm')}${value?.error?`<p class="form-error" role="alert">${esc(value.error)}</p>`:''}`}</div>`;
 }
 
+export const waitingForLLM=c=>Boolean(c.run_options?.llm_first&&['queued','running'].includes(c.prediction_status?.api?.state));
+
 export function suggestion(c,labels,locked,canManage=false){
  const statuses=c.prediction_status||{};
  const ready=Object.entries(statuses).filter(([,s])=>s.state==='complete').map(([key])=>key==='local'?'Local':'LLM API');
@@ -18,7 +21,10 @@ export function suggestion(c,labels,locked,canManage=false){
  const canResume=canManage&&!locked&&!['stale','incompatible'].includes(c.state)&&Object.values(statuses).some(s=>s.can_resume);
  const consensus=c.state==='agreement'&&c.revealed&&c.local&&c.api&&c.local.label===c.api.label;
  const prediction=(p,branch,action)=>`<article class="hitl-prediction"><b>${branch}</b>${p?`${chip(c.schema.labels,p.label)}${!consensus?button(T('Chọn nhãn','Use label'),action,!labels.some(l=>l.enabled&&l.key===p.label)||locked?'disabled':'','sm'):''}<small>${esc(p.model)} · Prediction #${p.id}</small>`:`<small>${T('Chưa có kết quả hợp lệ.','No valid prediction yet.')}</small>`}</article>`;
- const messages={
+ const messages=waitingForLLM(c)?{
+  pending:T('LLM đang gán nhãn sơ bộ. Kết quả sẽ tự cập nhật.','Waiting for the LLM. Results update automatically.'),
+  queued:T('Đang chờ LLM xử lý. Bạn có thể xem trước bình luận.','Queued for the LLM. You can read the comment while waiting.')
+ }:{
   stale:T('Gợi ý cũ. Hãy chọn nhãn theo bộ nhãn hiện tại.','Stale suggestion. Choose a label from the current schema.'),
   pending:(running.join(T(' và ',' and '))||T('Mô hình','Models'))+T(' đang chạy. Gợi ý sẽ tự cập nhật.',' running. Suggestions will refresh automatically.'),
   queued:T('Job đang chờ xử lý. Bạn vẫn có thể gán nhãn trực tiếp.','Job queued. You can still annotate directly.'),
@@ -28,7 +34,11 @@ export function suggestion(c,labels,locked,canManage=false){
   disagreement:T('Bạn quyết định nhãn cuối.','Decide the final label.')
  };
  let body='';
- if(consensus){
+ if(c.revealed&&c.api&&c.state==='api_only'){
+  const usable=labels.some(l=>l.enabled&&l.key===c.api.label)&&!locked;
+  body=`<div class="hitl-suggestion-line llm-first"><span>${icon('spark',16)}${T('Nhãn sơ bộ của LLM','Preliminary LLM label')}</span>${chip(c.schema.labels,c.api.label)}
+  ${button(T('Giữ nhãn LLM','Keep LLM label')+' <kbd>Space</kbd>','useApi',usable?'':'disabled','primary sm')}</div>`;
+ }else if(consensus){
   const label=labels.find(l=>l.key===c.local.label&&l.enabled);
   body=`<div class="hitl-suggestion-line hitl-consensus" data-consensus="${esc(c.local.label)}"><span>${icon('spark',16)}${T('Hai mô hình đồng thuận','Models agree')}</span>${chip(labels,c.local.label)}${button(`${T('Dùng gợi ý','Accept suggestion')}<kbd class="kbd-on-solid">Space</kbd>`,'useConsensus',!label||locked?'disabled':'','sm')}</div>`;
  }else if(c.requires_preliminary){
@@ -40,7 +50,7 @@ export function suggestion(c,labels,locked,canManage=false){
   if(!c.revealed&&Object.keys(statuses).length)body+=`<div class="hitl-branch-status">${Object.entries(statuses).map(([key,s])=>`<span title="${esc(s.message)}">${key==='local'?'Local':'LLM API'} · ${esc(branchState[s.state]||s.state)}</span>`).join('')}</div>`;
  }
  if(c.revealed){
-  body+=`<details class="hitl-model-detail" ${consensus?'':'open'}><summary>${T('Chi tiết mô hình','Model details')}</summary><p>LLM: ${(c.api?.use_context??c.run_options?.use_context)?T('Có ngữ cảnh YouTube','With YouTube context'):T('Không dùng ngữ cảnh','No context')}</p><div class="hitl-model-results">${prediction(c.local,'Local','useLocal')}${prediction(c.api,'LLM API','useApi')}</div>
+  body+=showContext(c)+`<details class="hitl-model-detail" ${consensus||c.state==='api_only'?'':'open'}><summary>${T('Chi tiết mô hình','Model details')}</summary><p>LLM: ${(c.api?.use_context??c.run_options?.use_context)?T('Có ngữ cảnh YouTube','With YouTube context'):T('Không dùng ngữ cảnh','No context')}</p><div class="hitl-model-results">${c.state==='api_only'?`<p>${esc(c.api.model)} · #${c.api.id} · ${Math.round(c.api.latency_ms)} ms</p>`:prediction(c.local,'Local','useLocal')+prediction(c.api,'LLM API','useApi')}</div>
   ${Object.entries(c.branches).filter(([,v])=>v.error).map(([key,v])=>`<p class="form-error" role="alert">${esc(key)}: ${esc(v.error)}</p>`).join('')}
   <details class="hitl-trace"><summary>${T('Thông tin dự đoán','Prediction trace')}</summary><pre>${esc(JSON.stringify({local:c.local,api:c.api,branches:c.branches},null,2))}</pre></details></details>`;
  }
@@ -72,6 +82,7 @@ function tools(c,draft,labels,active){
 }
 
 export function workspace(c,draft,labels,preferences,position={}){
+ const waiting=waitingForLLM(c);
  const locked=preferences.locked||preferences.archived,active=labels.filter(l=>l.enabled);
  const invalid=(draft.selected_label&&!active.some(l=>l.key===draft.selected_label))||draft.spans.some(s=>!active.some(l=>l.key===s.label));
  const independent=['blind','preliminary'].includes(c.mine.status)&&!c.mine.exposed_at;
@@ -81,11 +92,12 @@ export function workspace(c,draft,labels,preferences,position={}){
  return `<div class="annotation-layout hitl-annotation"><section class="panel annotation-panel">
  <div class="panel-head"><div><h2>${T('Bình luận','Comment')} #${c.comment_id}</h2>${position.total?`<span class="hitl-position">${T('Mẫu','Sample')} ${position.index} / ${position.total}</span>`:''}</div><span class="count-pill ${c.mine.status==='confirmed'?'hitl-saved':''}">${esc(status)}</span></div>
  <div class="annotation-body">${locked?`<p class="info-banner">${T('Dự án đã khóa. Quản lý cần mở khóa trước khi lưu.','Project is locked. A manager must unlock it before saving.')}</p>`:''}
- ${commentCard(c,{compact:true,translation:translationView(draft.translation),contextOpen})}${suggestion(c,labels,locked,position.can_manage)}
+ <div class="review-evidence">${commentCard(c,{compact:true,translation:translationView(draft.translation),contextOpen})}${suggestion(c,labels,locked,position.can_manage)}</div>
  <form data-submit="collaboration:decision"><fieldset ${locked?'disabled':''} class="hitl-fields"><input type="hidden" name="label" value="${esc(draft.selected_label)}">
- <div class="hitl-label-heading"><label>${T('Chọn nhãn','Choose a label')}</label><span>${c.requires_preliminary?T('Lưu lựa chọn độc lập','Save independent choice'):T('Bấm để lưu & chuyển tiếp','Click to save & advance')}</span></div>
+ <div class="hitl-label-heading"><label>${c.state==='api_only'?T('Sửa hoặc xác nhận nhãn','Change or confirm label'):T('Chọn nhãn','Choose a label')}</label><span>${c.requires_preliminary?T('Lưu lựa chọn độc lập','Save independent choice'):T('Bấm để lưu & chuyển tiếp','Click to save & advance')}</span></div>
+ ${waiting?`<p class="info-banner">${T('Chờ nhãn sơ bộ để kiểm tra.','Waiting for a preliminary label.')}</p>`:''}
  ${invalid?`<p class="info-banner" role="alert">${T('Nhãn trong bản nháp đã ngừng dùng. Chọn nhãn đang dùng hoặc sửa cụm từ trước khi lưu.','Draft uses a disabled label. Choose an active label or update spans before saving.')}</p>`:''}
- <div class="sentence-options">${active.map((l,i)=>`<button type="button" class="schema-option ${draft.selected_label===l.key?'selected':''}" style="--label-color:${color(l)}" data-action="collaboration:sentence" data-label="${esc(l.key)}" aria-pressed="${draft.selected_label===l.key}" title="${esc(l.description||'')}"><span class="schema-dot"></span><b>${esc(l.name)}</b>${i<9?`<kbd>${i+1}</kbd>`:''}</button>`).join('')||`<p>${T('Chưa có nhãn đang dùng. Mở Quản lý nhãn hoặc liên hệ người quản lý.','No active labels. Open Label management or ask a project manager.')}</p>`}</div>
+ <div class="sentence-options">${active.map((l,i)=>`<button type="button" class="schema-option ${draft.selected_label===l.key?'selected':''}" style="--label-color:${color(l)}" data-action="collaboration:sentence" ${waiting?'disabled':''} data-label="${esc(l.key)}" aria-pressed="${draft.selected_label===l.key}" title="${esc(l.description||'')}"><span class="schema-dot"></span><b>${esc(l.name)}</b>${i<9?`<kbd>${i+1}</kbd>`:''}</button>`).join('')||`<p>${T('Chưa có nhãn đang dùng. Mở Quản lý nhãn hoặc liên hệ người quản lý.','No active labels. Open Label management or ask a project manager.')}</p>`}</div>
  ${tools(c,draft,labels,active)}<div class="form-error-slot" aria-live="polite"></div>
  <div class="hitl-footer"><div class="hitl-secondary-actions">${button(T('Bỏ qua','Skip'),'skip','','sm')}<span title="${T('Bấm số để chọn và lưu nhãn','Press 1–9 to save a label')}">${icon('help',14)}${T('Phím 1–9 chọn · Space gợi ý · ←/→ chuyển','1–9 label · Space accept · ←/→ nav')}</span></div><div class="hitl-navigation">${button(T('Trước','Previous'),'previous',!position.index||position.index<=1||independent?'disabled':'','sm')}${button(T('Tiếp','Next')+' '+icon('arrow',14),'next',independent?'disabled':'','sm')}</div></div>
  </fieldset></form></div></section></div>`;

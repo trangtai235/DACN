@@ -1,4 +1,4 @@
-import {T,esc,heading,btn,panel,pct,num} from '../../core/ui.js?v=f77ea0335386';
+import {T,esc,heading,btn,panel,pct,num} from '../../core/ui.js?v=816b53e295b8';
 
 export function renderSpans(model){
  const report=model.report,metrics=report.span_metrics||{};

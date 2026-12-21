@@ -58,6 +58,10 @@ def pair_state(pair, statuses=None, schema=None):
     if 'running' in states:return 'pending'
     if 'queued' in states:return 'queued'
     if 'interrupted' in states:return 'interrupted'
+    # An API-only retry marks its unselected local branch as paused.
+    if (not pair.run.model_config and prediction_ready(pair, 'api') and
+            pair.branches['local']['state'] in ('missing', 'paused')):
+        return 'api_only'
     if any(s != 'complete' for s in states): return 'partial_error'
     if not pair.local_prediction_id or not pair.api_prediction_id: return 'partial_error'
     return 'agreement' if pair.local_prediction.label == pair.api_prediction.label else 'disagreement'
@@ -87,6 +91,8 @@ def start_run(project, actor, payload):
     connection = ProviderConnection.objects.filter(project=project, pk=connection_id, enabled=True).first() if connection_id else None
     if connection_id and not connection: raise ValueError('API không thuộc dự án hoặc đang tắt.')
     compatible = compatibility(model, schema)
+    if model and payload.get('require_compatible_model') is True and compatible['state'] != 'compatible':
+        raise ValueError('Mô hình cục bộ không khớp bộ nhãn hoặc hướng dẫn hiện tại. Chọn mô hình khác hoặc chỉ dùng LLM.')
     config = {}
     if compatible['state'] == 'compatible':
         config = {'id': model.pk, 'name': model.name, 'algorithm': model.algorithm, 'artifact_path': model.artifact_path,
@@ -102,7 +108,8 @@ def start_run(project, actor, payload):
     run = AutoLabelRun.objects.create(project=project, actor=actor, schema=schema, request_key=key,
         labels=schema_labels(schema), items=[{'id': c.id, 'text': c.text, 'context': c.context} for c in comments],
         model_config=config, connection_config=snapshot(connection) if connection else {},
-        options={'few_shot': bool(payload.get('few_shot', True)), 'use_context': use_context,
+        options={'llm_first': bool(connection and not model and payload.get('llm_first') is True),
+                 'few_shot': bool(payload.get('few_shot', True)), 'use_context': use_context,
                  'context_fields': context_fields, 'prompt_version': prompt_version,
                  'compatibility': compatible, 'demo': project.is_demo,'source_id':source.pk if source else None})
     for c in comments:
@@ -270,6 +277,9 @@ def decision(pair_id, user, payload, adjudicating=False):
         for event in d.history:
             event.setdefault('schema_id',d.schema_id);event.setdefault('schema_snapshot',d.schema.snapshot)
     d.schema=schema
+    if (action == 'confirm' and pair.run.options.get('llm_first') and not adjudicating
+            and branch_statuses(pair)['api']['state'] in ('queued', 'running')):
+        raise ValueError('Đang chờ nhãn sơ bộ của LLM. Hãy kiểm tra gợi ý trước khi xác nhận.')
     if action == 'preliminary':
         if d.exposed_at: raise ValueError('Đã xem gợi ý; không ghi lại thành lượt độc lập.')
         d.preliminary_label = label; d.status = 'preliminary'

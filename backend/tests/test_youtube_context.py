@@ -147,6 +147,170 @@ class YouTubeContextTests(TestCase):
             'common_valid_n': common, 'scored_n': scored, 'fixed': fixed, 'harmed': harmed, 'net_gain': net_gain,
         })
 
+    def test_llm_first_waits_for_prediction_and_allows_manual_fallback_on_error(self):
+        from studio.services.collaboration import decision
+        run = self.start(llm_first=True)
+        pair = run.pairs.order_by('id').first()
+        self.assertTrue(run.options['llm_first'])
+        with self.assertRaisesMessage(ValueError, 'Đang chờ nhãn sơ bộ'):
+            decision(pair.pk, self.owner, {'label': 'TOXIC'})
+        self.assertFalse(Annotation.objects.exists())
+        self.execute(run, [ValueError('invalid'), 'NON_TOXIC', 'TOXIC'])
+        saved = decision(pair.pk, self.owner, {'label': 'TOXIC'})
+        self.assertEqual(saved.status, 'confirmed')
+        self.assertEqual(comparison([run])['review_impact'][0]['reviewed_n'], 0)
+
+    def test_references_reject_duplicates_and_post_prediction_changes(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        def upload(body):
+            return self.client.post('/api/references', {'project': self.project.pk,
+                'file': SimpleUploadedFile('independent.csv', body.encode('utf-8'))})
+
+        for bad in ['id,label\n', 'id,name\n101,X\n', 'id,label\n101,TOXIC\n101,NON_TOXIC\n',
+                    'id,label,extra\n101,TOXIC,a\n', 'id,label,label\n101,TOXIC,NON_TOXIC\n',
+                    'id,label\n101,TOXIC,\n', 'id,label\n101\n', 'id,label\n101,"TOXIC',
+                    'id,label\n1_01,TOXIC\n', 'id,label\n101,TOXIC\n102,UNKNOWN\n']:
+            with self.subTest(csv=bad):
+                self.assertEqual(upload(bad).status_code, 400)
+                self.assertFalse(ReferenceLabel.objects.exists())
+        self.assertEqual(upload('\ufeffid,label\r\n101,TOXIC\r\n').json()['imported'], 1)
+        self.start()
+        self.assertEqual(upload('id,label\n101,NON_TOXIC\n').status_code, 400)
+        self.assertEqual(ReferenceLabel.objects.get().label, 'TOXIC')
+
+    def test_reference_csv_rolls_back_out_of_scope_rows(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        other = Source.objects.create(project=self.project, name='Other video', kind='youtube')
+        foreign = Project.objects.create(name='Other project', owner=self.owner)
+        foreign_source = Source.objects.create(project=foreign, name='Foreign', kind='youtube')
+        ReferenceLabel.objects.create(comment=self.comments[0], label='TOXIC', created_by=self.owner)
+        for source in (other, foreign_source):
+            item = Comment.objects.create(project=source.project, source=source, text='Outside scope')
+            body = f'id,label\n101,NON_TOXIC\n102,TOXIC\n{item.pk},TOXIC\n'
+            response = self.client.post('/api/references', {
+                'project': self.project.pk, 'source': self.source.pk,
+                'file': SimpleUploadedFile('labels.csv', body.encode())})
+            self.assertEqual(response.status_code, 404)
+            self.assertEqual(ReferenceLabel.objects.get().label, 'TOXIC')
+
+    def test_scoped_report_filters_every_section_of_mixed_runs(self):
+        from studio.services.collaboration import decision
+
+        other = Source.objects.create(project=self.project, name='Other video', kind='youtube')
+        self.comments[-1].source = other
+        self.comments[-1].save(update_fields=['source'])
+        self.references()
+        off, on = self.start(), self.start(use_context=True)
+        self.execute(off, ['TOXIC', 'NON_TOXIC', 'NON_TOXIC'])
+        self.execute(on, ['NON_TOXIC', 'NON_TOXIC', 'TOXIC'])
+        for pair in on.pairs.all():
+            self.client.post(f'/api/studio/collaboration/pairs/{pair.pk}/expose', '{}', content_type='application/json')
+            decision(pair.pk, self.owner, {'label': 'NON_TOXIC'})
+
+        def report(source, *runs):
+            return self.client.get('/api/studio/collaboration/report', {
+                'project': self.project.pk, 'source': source.pk, 'runs': ','.join(str(r.pk) for r in runs)})
+
+        data = report(self.source, off, on).json()
+        self.assertEqual(data['scope_source_id'], self.source.pk)
+        self.assertEqual(data['common_id_text_count'], 2)
+        self.assertEqual(data['strict_paired_ids'], [101, 102])
+        self.assertEqual({row['population'] for row in data['conditions']}, {2})
+        self.assertEqual({row['comment_id'] for row in data['input_audit']}, {101, 102})
+        pair, = data['pairwise_api_comparison']
+        self.assertEqual((pair['fixed'], pair['harmed'], pair['input_tokens_b']), (1, 0, 40))
+        self.assertEqual(pair['api_paired_scores']['n'], 2)
+        review = data['review_impact'][1]
+        self.assertEqual({row['comment_id'] for row in review['audit']}, {101, 102})
+        self.assertEqual(review['changed'], 0)
+        self.assertEqual(report(other, on).json()['review_impact'][0]['fixed'], 1)
+        self.assertEqual(report(other, self.start(source_id=self.source.pk)).status_code, 400)
+        foreign = Project.objects.create(name='Other project', owner=self.owner)
+        wrong = Source.objects.create(project=foreign, name='Foreign', kind='youtube')
+        self.assertEqual(report(wrong, on).status_code, 404)
+
+    def test_human_impact_counts_only_confirmations_that_saw_this_prediction(self):
+        from studio.services.collaboration import decision, pair_state
+        run = self.start(use_context=True, context_fields=['parent_comment'])
+        self.execute(run, ['TOXIC', 'NON_TOXIC', 'TOXIC'])
+        self.assertFalse(Annotation.objects.exists())
+        pairs = list(run.pairs.order_by('id'))
+        for i, pair in enumerate(pairs):
+            self.assertEqual(pair_state(pair), 'api_only')
+            if i < 2:
+                path = f'/api/studio/collaboration/pairs/{pair.pk}/expose'
+                view = self.client.post(path, '{"include_workspace":true,"assisted_view":true}',
+                                        content_type='application/json').json()
+                self.assertEqual(view['api']['context_snapshot'], {'parent_comment': 'Bình luận cha'})
+            decision(pair.pk, self.owner, {'action': 'confirm', 'label': 'NON_TOXIC'})
+        # Opening the third suggestion later must not count as assistance.
+        self.client.post(f'/api/studio/collaboration/pairs/{pairs[2].pk}/expose', '{}', content_type='application/json')
+        before = comparison([run])['review_impact'][0]
+        self.assertEqual((before['reviewed_n'], before['kept'], before['changed']), (2, 1, 1))
+        self.assertIsNone(before['net_gain'])
+        self.assertIsNone(before['before_after'])
+        self.references()
+        after = comparison([run])['review_impact'][0]
+        self.assertEqual((after['fixed'], after['harmed'], after['net_gain']), (1, 0, 1))
+        self.assertEqual(after['before_after']['a']['accuracy'], .5)
+        self.assertEqual(after['before_after']['b']['accuracy'], 1)
+        self.assertFalse(GoldAnnotation.objects.exists())
+        decision(pairs[1].pk, self.owner, {'action': 'confirm', 'label': 'TOXIC', 'revision': 1, 'annotation_revision': 1})
+        revised = comparison([run])['review_impact'][0]
+        self.assertEqual((revised['reviewed_n'], revised['fixed'], revised['harmed']), (2, 1, 1))
+        self.assertEqual(revised['before_after']['delta_accuracy'], 0)
+
+    def test_pair_scores_exclude_failed_and_unreferenced_items(self):
+        off, on = self.start(), self.start(use_context=True)
+        self.execute(off, ['TOXIC', 'NON_TOXIC', 'TOXIC'])
+        self.execute(on, ['NON_TOXIC', ValueError('invalid'), 'TOXIC'])
+        self.assertIsNone(self.pairwise_report(off, on)['api_paired_scores'])
+        self.references()
+        ReferenceLabel.objects.filter(comment=self.comments[-1]).delete()
+        result = self.pairwise_report(off, on)
+        scores = result['api_paired_scores']
+        self.assertEqual((result['common_valid_n'], scores['n']), (2, 1))
+        self.assertEqual(scores['delta_accuracy'], 1)
+        self.assertEqual(scores['delta_macro_f1'], .5)
+        self.assertTrue(result['same_api_config'])
+        self.assertIsNone(scores['delta_macro_f1_95'])
+        self.assertEqual(self.pairwise_report(on, off)['api_paired_scores']['delta_macro_f1'], -.5)
+
+    def test_review_impact_selects_one_confirmed_reviewer_per_comment(self):
+        from studio.services.collaboration import decision
+        self.references()
+        run = self.start(llm_first=True, comment_ids=[101])
+        self.execute(run, ['TOXIC'])
+        pair = run.pairs.get()
+        reviewer = User.objects.create_user(username='second-reviewer')
+        Membership.objects.create(project=self.project, user=reviewer, role='annotator')
+        path = f'/api/studio/collaboration/pairs/{pair.pk}/expose'
+        # The first reviewer to open the item saves last.
+        for user in (self.owner, reviewer):
+            self.client.force_login(user)
+            self.assertEqual(self.client.post(path, '{}', content_type='application/json').status_code, 200)
+        decision(pair.pk, reviewer, {'label': 'TOXIC'})
+        first = decision(pair.pk, self.owner, {'label': 'NON_TOXIC'})
+        impact, = comparison([run])['review_impact']
+        self.assertEqual((impact['reviewed_n'], impact['changed'], impact['fixed']), (1, 1, 1))
+        self.assertEqual(impact['audit'][0]['decision_id'], first.pk)
+        self.assertEqual(impact['audit'][0]['prediction_id'], pair.api_prediction_id)
+
+    def test_review_context_uses_original_snapshot_not_current_video(self):
+        run = self.start(use_context=True, context_fields=['video_title'])
+        self.execute(run, ['NON_TOXIC'] * 3)
+        self.source.metadata = {'title': 'Đã đổi'}
+        self.source.save()
+        path = f'/api/studio/collaboration/pairs/{run.pairs.first().pk}'
+        self.assertIsNone(self.client.get(path).json()['api'])
+        self.client.post(path+'/expose', '{}', content_type='application/json')
+        view = self.client.get(path).json()
+        self.assertEqual(view['video_title'], 'Đã đổi')
+        self.assertEqual(view['api']['context_snapshot'], {'video_title': 'Tiêu đề gốc', 'channel': 'Kênh gốc'})
+
+
     def test_youtube_job_stores_video_description_and_parent_context(self):
         self.source.metadata = {'custom': 'giữ lại'}
         self.source.save()
@@ -373,7 +537,7 @@ class YouTubeContextTests(TestCase):
         self.assertEqual(self.pairwise_report(off, on), pair)
 
     def test_resume_preserves_frozen_context_after_source_changes(self):
-        on = self.start(use_context=True, context_fields=['video_title', 'parent_comment'])
+        on = self.start(use_context=True, context_fields=['video_title', 'parent_comment'], llm_first=True)
         frozen = on.pairs.first().branches['api']['context_snapshot']
         self.source.metadata = {'title': 'Tiêu đề đã đổi'}
         self.source.save()
@@ -386,6 +550,8 @@ class YouTubeContextTests(TestCase):
         seen = self.execute(resumed, ['NON_TOXIC'] * 3)
         self.assertEqual(seen.call_args.kwargs['prompt_context']['youtube_context'], frozen)
         detail = self.client.get(f'/api/studio/collaboration/pairs/{resumed.pairs.first().pk}').json()
+        self.assertEqual(detail['state'], 'api_only')
+        self.assertTrue(detail['run_options']['llm_first'])
         self.assertTrue(detail['run_options']['use_context'])
         self.assertEqual(detail['run_options']['context_fields'], ['video_title', 'parent_comment'])
 

@@ -145,12 +145,20 @@ def detail_response(request,pair_id):
     own = Annotation.objects.filter(comment=pair.comment, user=request.user).first()
     reveal = bool(d and d.exposed_at and d.viewed_predictions == [pk for pk in (pair.local_prediction_id, pair.api_prediction_id) if pk]) and not in_blind(pair.run.project, request.user)
     src_meta = pair.comment.source.metadata or {}
+    api_result = prediction_json(pair.api_prediction) if reveal else None
+    if api_result:
+        from studio.services.experiment_reports import saved_context_snapshot
+        frozen = saved_context_snapshot(pair, pair.run.project_id)
+        api_result['context_snapshot'] = ({k: frozen[k] for k in
+            ('video_title', 'video_description', 'channel', 'parent_comment') if frozen.get(k)}
+            if frozen is not None else None)
     return JsonResponse({'workspace_version':1,'assisted_view_supported':True,'text_hash':pair.text_hash,'prediction_status':statuses,'id': pair.id, 'text': pair.text, 'context': pair.context, 'state': state,
         'comment_id':pair.comment_id,'source_id':pair.comment.source_id,'source':pair.comment.source.name,'source_kind':pair.comment.source.kind,
         'video_id':pair.comment.source.external_id if pair.comment.source.kind=='youtube' else '',
         'video_title':src_meta.get('title', ''), 'video_channel':src_meta.get('channel', ''),
         'video_description':clean_video_description(src_meta.get('description_clean') or src_meta.get('description', '')),
-        'run_options':{'use_context':bool(pair.run.options.get('use_context', False)),
+        'run_options':{'llm_first':bool(pair.run.options.get('llm_first')),
+                       'use_context':bool(pair.run.options.get('use_context', False)),
                        'context_fields':pair.run.options.get('context_fields', []),
                        'few_shot':bool(pair.run.options.get('few_shot', True)),
                        'prompt_version':pair.run.options.get('prompt_version', PROMPT_VERSION)},
@@ -164,7 +172,7 @@ def detail_response(request,pair_id):
         'clock':d.clock,'prior_assistance':not bool(d.exposed_at) and (AIExposure.objects.filter(comment=pair.comment,user=request.user).exists()
             or pair.comment_id in service.human_label_exposures(pair.run.project,request.user)),
         'revealed': reveal, 'local': prediction_json(pair.local_prediction) if reveal else None,
-        'api': prediction_json(pair.api_prediction) if reveal else None,
+        'api': api_result,
         'branches': pair.branches if reveal else {b: {'state': v['state']} for b, v in pair.branches.items()}})
 
 
@@ -348,11 +356,13 @@ def activate(request):
 def experiment_report(request):
     from studio.services.experiment_reports import comparison
     project = project_for(request, request.GET['project'], True); visible(project, request.user)
+    source = resolve_source(project, request.GET.get('source'))
     ids = [int(v) for v in request.GET.get('runs', '').split(',') if v][:20]
     ids = list(dict.fromkeys(ids))
     by_id = project.auto_label_runs.filter(schema__isnull=False).in_bulk(ids)
     if len(by_id) != len(ids): raise ValueError('Một lượt không thuộc dự án hoặc là dữ liệu cũ chưa có schema.')
     batches = [by_id[run_id] for run_id in ids]
-    response = JsonResponse(comparison(batches, request.GET.get('bootstrap') == '1'), json_dumps_params={'ensure_ascii': False, 'indent': 2})
+    report = comparison(batches, request.GET.get('bootstrap') == '1', source=source)
+    response = JsonResponse(report, json_dumps_params={'ensure_ascii': False, 'indent': 2})
     response['Content-Disposition'] = 'attachment; filename="paired-experiment.json"'
     return response

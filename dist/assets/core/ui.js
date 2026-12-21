@@ -1,10 +1,10 @@
-import {icon} from './icons.js?v=f77ea0335386';
-import {state,T,DEMO} from './state.js?v=f77ea0335386';
+import {icon} from './icons.js?v=816b53e295b8';
+import {state,T,DEMO} from './state.js?v=816b53e295b8';
 export {icon,T};
 export const $=s=>document.querySelector(s);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export const pct=v=>Number.isFinite(v)?(v*100).toLocaleString('vi-VN',{maximumFractionDigits:2})+'%':'—';
-export const num=v=>Number(v||0).toLocaleString('vi-VN');
+export const pct=v=>Number.isFinite(v)?(v*100).toLocaleString(T('vi-VN','en-US'),{maximumFractionDigits:2})+'%':'—';
+export const num=v=>Number(v||0).toLocaleString(T('vi-VN','en-US'));
 export const date=v=>v?new Date(v).toLocaleString(state.language==='en'?'en-GB':'vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit'}):'—';
 export const btn=(name,action,kind='',ico='',attrs='')=>`<button class="btn ${kind}" data-action="${action}" ${attrs}>${ico?icon(ico,15):''}${name}</button>`;
 export function labelName(key){return state.workspace?.labels?.find(l=>l.key===key)?.name||({'NON_TOXIC':T('Không độc hại','Non-toxic'),'TOXIC':T('Độc hại','Toxic'),'O':T('Không gán nhãn câu','No sentence label')}[key])||key||'—';}

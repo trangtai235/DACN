@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const {chromium}=createRequire(import.meta.url)(process.env.ANNOTAFLOW_PLAYWRIGHT_MODULE);
+const base=process.argv[2];
+const source=process.env.ANNOTAFLOW_STUDY_SOURCE;
+const folder=path.resolve('backend/private_data/verification');
+fs.mkdirSync(folder,{recursive:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.ANNOTAFLOW_BROWSER_EXECUTABLE||undefined});
+try{
+ const ctx=await browser.newContext({viewport:{width:1366,height:920}});
+ await ctx.addCookies([{name:'sessionid',value:process.env.ANNOTAFLOW_STUDY_SESSION,url:base}]);
+ const page=await ctx.newPage(),errors=[];
+ page.setDefaultTimeout(10000);
+ page.on('pageerror',err=>errors.push(err.message));
+ page.on('response',res=>{if(res.status()>=400)errors.push(res.status()+' '+res.url());});
+ async function inspect(name){
+  for(const width of [360,768,1366]){
+   await page.setViewportSize({width,height:920});
+   await page.waitForTimeout(250);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow '+width);
+   await page.screenshot({path:path.join(folder,`${name}-${width}.png`),fullPage:true,animations:'disabled'});
+  }
+ }
+ await page.goto(base+'/#datasets');
+ await page.locator(`[data-action="datasets:annotateSource"][data-id="${source}"]`).click();
+ await page.locator('.llm-first').waitFor();
+ assert.equal(await page.locator('input[name=label]').inputValue(),'');
+ await page.locator('.sent-context summary').click();
+ assert.match(await page.locator('.sent-context').innerText(),/Mẫu cha/);
+ assert.match(await page.locator('.sent-context').innerText(),/Thiếu dữ liệu/);
+ await inspect('llm-first');
+ const other=await ctx.newPage();
+ await other.goto(base+'/#human-review');
+ await other.locator('.llm-first').waitFor();
+ await page.locator('.yt-comment-text').click();
+ await page.keyboard.press('Space');
+ await page.waitForFunction(()=>document.querySelector('#hitl-progress progress').value===1);
+ // The second tab still has revision 0. Its edit must not overwrite the first.
+ const stale=other.waitForResponse(r=>r.url().endsWith('/decision'));
+ await other.locator('[data-action="collaboration:sentence"][data-label="TOXIC"]').click();
+ assert.equal((await stale).status(),400);
+ await other.locator('.form-error-slot').filter({hasText:'phiên khác'}).waitFor();
+ await other.close();
+ await page.locator('.yt-comment-text').filter({hasText:'Phản hồi 1'}).waitFor();
+ await page.locator('[data-action="collaboration:sentence"][data-label="NON_TOXIC"]').click();
+ await page.waitForFunction(()=>document.querySelector('#hitl-progress progress').value===2);
+ await page.locator('#sidebar a[href="#context-study"]').click();
+ const study=page.locator('.study-form');
+ assert.equal(await page.locator('#annotation-source-scope').inputValue(),source);
+ await study.locator('[type=submit]').click();
+ await page.locator('#study-results .study-counts').first().waitFor();
+ await inspect('context-ab');
+ assert.match(await page.locator('#study-results').innerText(),/Macro-F1/);
+ const pending=page.waitForEvent('download');
+ await page.locator('[data-action="context-study:download"]').click();
+ const report=JSON.parse(fs.readFileSync(await (await pending).path(),'utf8'));
+ const pair=report.pairwise_api_comparison[0];
+ assert.equal(String(report.scope_source_id),source);
+ assert.equal(pair.api_paired_scores.n,2);
+ assert.equal(pair.fixed,1);
+ assert.equal(pair.candidate_parent_comment.sent.scored_n,2);
+ assert.deepEqual(report.review_impact.map(x=>[x.kept,x.changed]),[[0,0],[1,1]]);
+ await page.locator('.theme-switch').click();
+ await page.locator('.language-switch').click();
+ await page.locator('html[lang=en][data-theme=dark]').waitFor();
+ assert.equal(await study.locator('[name=b]').inputValue(),String(pair.run_id_b));
+ assert.match(await page.locator('#study-results').innerText(),/Context comparison/);
+ assert.match(await page.locator('#study-results').innerText(),/Before and after review/);
+ await inspect('context-ab-en-dark');
+ await study.locator('[name=b]').selectOption('');
+ await study.locator('[type=submit]').click();
+ await page.waitForFunction(()=>document.querySelectorAll('#study-results .study-counts').length===1);
+ const scope=page.locator('#annotation-source-scope');
+ await scope.selectOption(process.env.ANNOTAFLOW_FRESH_SOURCE);
+ await page.getByText(/No API-assisted reviews/).waitFor();
+ assert.equal(await page.locator('#study-results').count(),0);
+ await page.locator('.reference-form summary').click();
+ await page.locator('.reference-form input[type=file]').setInputFiles({
+  name:'labels.csv',mimeType:'text/csv',buffer:Buffer.from(`id,label\n${process.env.ANNOTAFLOW_FRESH_COMMENT},NON_TOXIC\n`)
+ });
+ await page.locator('.reference-form [type=submit]').click();
+ await page.locator('.reference-form [role=status]').filter({hasText:'Imported labels'}).waitFor();
+ await scope.selectOption(source);
+ await study.waitFor();
+ await page.locator('#sidebar a[href="#exports"]').click();
+ const labels=page.locator('a[href*="scope=human"],a[href*="scope=gold"]');
+ await labels.first().waitFor();
+ assert.equal(await labels.count(),3);
+ for(const link of await labels.all())assert.equal(new URL(await link.getAttribute('href'),base).searchParams.get('source'),source);
+ await inspect('export-en-dark');
+ await page.locator('#sidebar a[href="#annotation"]').click();
+ await page.locator('[data-action="annotation:start"]').click();
+ const form=page.locator('form[data-submit="annotation:start"]');
+ assert.equal(await form.locator('[name=model_id]').inputValue(),'');
+ assert.equal(await form.locator('[name=source_id]').inputValue(),source);
+ assert.ok(await form.locator('[name=human_loop]').isChecked());
+ assert.ok(!await form.locator('[name=few_shot]').isChecked());
+ assert.equal(await form.locator('[name=context_mode] option').count(),4);
+ await form.locator('[name=use_context]').uncheck();
+ assert.ok(await form.locator('[name=context_mode]').isDisabled());
+ await form.locator('[name=use_context]').check();
+ await form.locator('[name=context_mode]').selectOption('video');
+ await form.locator('[type=submit]').click();
+ await page.waitForURL('**/#human-review');
+ await page.locator('#hitl-progress').waitFor();
+ await page.locator('[data-action="collaboration:sentence"]:disabled').first().waitFor();
+ assert.deepEqual(errors,[]);
+}finally{await browser.close();}

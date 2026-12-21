@@ -1,4 +1,4 @@
-import {state} from './state.js?v=f77ea0335386';
+import {state} from './state.js?v=816b53e295b8';
 const key=kind=>`annotaflow.draft.${state.workspace?.user?.id}.${state.workspace?.project?.id}.${kind}`;
 export function readDraft(kind){try{return JSON.parse(sessionStorage.getItem(key(kind))||'null');}catch{return null;}}
 export function writeDraft(kind,value){sessionStorage.setItem(key(kind),JSON.stringify(value));}

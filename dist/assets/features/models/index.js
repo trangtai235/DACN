@@ -1,7 +1,7 @@
-import {state,DEMO,currentModel} from '../../core/state.js?v=f77ea0335386';
-import {api,projectQuery} from '../../core/api.js?v=f77ea0335386';
-import {refresh,navigate} from '../../core/events.js?v=f77ea0335386';
-import {T,esc,icon,heading,panel,modal,closeModal,toast,download,nativeRequired} from '../../core/ui.js?v=f77ea0335386';
+import {state,DEMO,currentModel} from '../../core/state.js?v=816b53e295b8';
+import {api,projectQuery} from '../../core/api.js?v=816b53e295b8';
+import {refresh,navigate} from '../../core/events.js?v=816b53e295b8';
+import {T,esc,icon,heading,panel,modal,closeModal,toast,download,nativeRequired} from '../../core/ui.js?v=816b53e295b8';
 let config={connections:[],active_connection_id:null},exported=null,discovered=[];
 const button=(text,action,cls='',attrs='')=>`<button type="button" class="btn ps-button ${cls}" data-action="models:${action}" ${attrs}>${text}</button>`;
 const controls=c=>c.enabled&&c.check_status==='success'?'success':c.enabled&&c.check_status==='failed'?'failed':'unknown';

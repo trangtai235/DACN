@@ -6,6 +6,7 @@ from experiments.models import ReferenceLabel
 from experiments.training import metrics
 from studio.models import PredictionPair
 from .adaptation import checksum, schema_labels
+from .paired_scores import paired_scores
 
 
 PARENT_COMMENT_GROUPS = ('sent', 'requested_missing', 'not_requested', 'unknown')
@@ -76,7 +77,7 @@ def summarize_outcomes(outcomes):
             'net_gain': outcomes['fixed'] - outcomes['harmed'] if scored_n else None}
 
 
-def pairwise_api_comparison(batches, maps, refs, keys):
+def pairwise_api_comparison(batches, maps, refs, keys, bootstrap=False):
     available = [(batch, {key: p for key, p in pairs.items()
                   if p.branches.get('api', {}).get('state') == 'complete' and p.api_prediction_id})
                  for batch, pairs in zip(batches, maps)]
@@ -85,12 +86,17 @@ def pairwise_api_comparison(batches, maps, refs, keys):
         config_a, config_b = context_config(a), context_config(b)
         groups = {name: Counter() for name in PARENT_COMMENT_GROUPS}
         tokens_a = tokens_b = changed_count = 0
-        samples = []
+        samples, scored = [], []
+        versions_a, versions_b = set(), set()
         for key in sorted(left.keys() & right.keys()):
             pred_a, pred_b = left[key].api_prediction, right[key].api_prediction
             tokens_a += pred_a.input_tokens
             tokens_b += pred_b.input_tokens
             ref = refs.get(key[0])
+            versions_a.add(pred_a.model_version)
+            versions_b.add(pred_b.model_version)
+            if ref in keys:
+                scored.append((source_cluster(left[key]), keys.index(ref), keys.index(pred_a.label), keys.index(pred_b.label)))
             outcome = api_outcome(pred_a.label, pred_b.label, ref, keys)
             group = candidate_parent_comment_group(config_b, right[key], b.project_id)
             groups[group][outcome] += 1
@@ -107,17 +113,75 @@ def pairwise_api_comparison(batches, maps, refs, keys):
                        'input_tokens_a': tokens_a, 'input_tokens_b': tokens_b,
                        'input_token_delta_pct': (tokens_b - tokens_a) / tokens_a * 100 if tokens_a else None,
                        'sample_changes': samples,
+                       'api_paired_scores': paired_scores(scored, keys, bootstrap),
+                       'same_api_config': (a.connection_config == b.connection_config
+                                           if a.connection_config and b.connection_config else None),
+                       'model_versions_a': sorted(versions_a), 'model_versions_b': sorted(versions_b),
                        'candidate_parent_comment': {name: summarize_outcomes(outcomes) for name, outcomes in groups.items()}})
     return result
 
 
-def comparison(batches, bootstrap=False):
+def review_impact(batch, pairs, refs, keys):
+    """One confirmed, exposed decision per comment, ordered by decision id.
+
+    The prediction must have been seen at save time. A later reveal cannot
+    retroactively turn an independent decision into assisted labelling.
+    """
+    outcomes = Counter()
+    kept, seen, examples, rows = 0, [], [], []
+    for pair in pairs.values():
+        if not pair.api_prediction_id or pair.branches.get('api', {}).get('state') != 'complete':
+            continue
+        for d in sorted(pair.decisions.all(), key=lambda d: d.pk):
+            event = d.history[-1] if d.history else {}
+            if (d.status != 'confirmed' or d.label not in keys or d.schema_id != batch.schema_id
+                    or event.get('action') != 'confirm' or event.get('revision') != d.revision
+                    or pair.api_prediction_id not in event.get('predictions', [])):
+                continue
+            predicted = pair.api_prediction.label
+            ref = refs.get(pair.comment_id)
+            result = api_outcome(predicted, d.label, ref, keys)
+            outcomes[result] += 1
+            kept += int(predicted == d.label)
+            seen.append({'comment_id': pair.comment_id, 'prediction_id': pair.api_prediction_id,
+                         'decision_id': d.pk, 'revision': d.revision, 'api_label': predicted,
+                         'review_label': d.label, 'outcome': result})
+            if ref in keys:
+                rows.append((source_cluster(pair), keys.index(ref), keys.index(predicted), keys.index(d.label)))
+            if predicted != d.label and len(examples) < 10:
+                examples.append({**seen[-1], 'text': pair.text[:200]})
+            break
+    return {'run_id': batch.pk, 'reviewed_n': len(seen), 'kept': kept, 'changed': len(seen)-kept,
+            **summarize_outcomes(outcomes), 'before_after': paired_scores(rows, keys),
+            'sample_changes': examples, 'audit': seen,
+            'selection': 'Lowest decision ID per comment among currently confirmed reviews that saw the API prediction before saving.'}
+
+
+def source_cluster(pair):
+    source = pair.comment.source
+    if source.kind == 'youtube' and source.external_id:
+        return 'video:' + source.external_id
+    return 'source:' + str(source.pk)
+
+
+def comparison(batches, bootstrap=False, *, source=None):
     if not batches: raise ValueError('Chọn ít nhất một lượt dự đoán.')
     if len({b.schema.sha256 for b in batches}) != 1: raise ValueError('Chỉ so các lượt cùng schema bất biến.')
-    maps = [{(p.comment_id, p.text_hash): p for p in b.pairs.select_related('comment', 'local_prediction', 'api_prediction')} for b in batches]
+    maps = []
+    for batch in batches:
+        pairs = batch.pairs.select_related('comment__source', 'local_prediction', 'api_prediction')
+        if source:
+            pairs = pairs.filter(comment__source=source)
+        by_key = {(p.comment_id, p.text_hash): p for p in pairs.prefetch_related('decisions')}
+        if source and not by_key:
+            raise ValueError('Lượt dự đoán không có bình luận thuộc video/nguồn đã chọn.')
+        maps.append(by_key)
     common = sorted(set.intersection(*(set(m) for m in maps)))
     keys = [l['key'] for l in schema_labels(batches[0].schema)]
-    refs = dict(ReferenceLabel.objects.filter(comment__project=batches[0].project).values_list('comment_id', 'label'))
+    references = ReferenceLabel.objects.filter(comment__project=batches[0].project)
+    if source:
+        references = references.filter(comment__source=source)
+    refs = dict(references.values_list('comment_id', 'label'))
     conditions = []; audit_rows = []
     for batch, pairs in zip(batches, maps):
         for branch, field in [('local', 'local_prediction'), ('api', 'api_prediction')]:
@@ -155,7 +219,7 @@ def comparison(batches, bootstrap=False):
             conditions.append(row)
         for key in common:
             p = pairs[key]
-            d = p.decisions.filter(status='confirmed').order_by('id').first()
+            d = min((d for d in p.decisions.all() if d.status == 'confirmed'), key=lambda d: d.pk, default=None)
             audit_rows.append({'run_id': batch.pk, 'comment_id': p.comment_id, 'text_hash': p.text_hash,
                 'schema_sha256': batch.schema.sha256, 'local_prediction_id': p.local_prediction_id,
                 'api_prediction_id': p.api_prediction_id, 'decision_id': d.pk if d else None,
@@ -175,7 +239,9 @@ def comparison(batches, bootstrap=False):
     value = {'schema_sha256': batches[0].schema.sha256, 'schema': batches[0].schema.snapshot,
              'demo': any(b.options.get('demo') for b in batches), 'common_id_text_count': len(common), 'strict_paired_ids': strict_ids,
              'conditions': conditions, 'input_audit': audit_rows,
-             'pairwise_api_comparison': pairwise_api_comparison(batches, maps, refs, keys),
-             'limitations': 'Observed coverage and operational cost only. Human collaboration outcome is a human decision, never automatic model agreement. Use budget reports for final labels/net fixes. Repeated seeds are not independent human observations.'}
+             'review_impact': [review_impact(b, pairs, refs, keys) for b, pairs in zip(batches, maps)],
+             'pairwise_api_comparison': pairwise_api_comparison(batches, maps, refs, keys, bootstrap=bootstrap and len(batches) == 2),
+             'scope_source_id': source.pk if source else None,
+             'limitations': 'Scores require independent reference labels. Review impact covers confirmed reviews exposed to the same API prediction. Repeated seeds are not independent human observations.'}
     value['sha256'] = checksum(value)
     return value

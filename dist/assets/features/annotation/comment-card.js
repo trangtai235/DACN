@@ -1,4 +1,4 @@
-import {T,esc,icon} from '../../core/ui.js?v=f77ea0335386';
+import {T,esc,icon} from '../../core/ui.js?v=816b53e295b8';
 
 export function commentCard(row,{compact=false,translation='',contextOpen={}}={}){
  const youtube=row.source_kind==='youtube';
