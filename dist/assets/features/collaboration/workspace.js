@@ -1,6 +1,8 @@
-import {showContext} from '../../core/context-options.js?v=81478b99f937';
-import {T,esc,icon} from '../../core/ui.js?v=81478b99f937';
-import {commentCard} from '../annotation/comment-card.js?v=81478b99f937';
+import {showContext} from '../../core/context-options.js?v=56abe01d4a2a';
+import {T,esc,icon} from '../../core/ui.js?v=56abe01d4a2a';
+import {commentCard} from '../annotation/comment-card.js?v=56abe01d4a2a';
+import {suggestionStatus} from './review-status.js?v=56abe01d4a2a';
+import {explanation} from './progress.js?v=56abe01d4a2a';
 
 const button=(text,action,extra='',style='')=>`<button type="button" class="btn ${style}" data-action="collaboration:${action}" ${extra}>${text}</button>`;
 const color=l=>/^#[0-9a-f]{6}$/i.test(l?.color||'')?l.color:'#6d85a4';
@@ -16,40 +18,52 @@ export const waitingForLLM=c=>Boolean(c.run_options?.llm_first&&['queued','runni
 
 export function suggestion(c,labels,locked,canManage=false){
  const statuses=c.prediction_status||{};
- const ready=Object.entries(statuses).filter(([,s])=>s.state==='complete').map(([key])=>key==='local'?'Local':'LLM API');
- const running=Object.entries(statuses).filter(([,s])=>s.state==='running').map(([key])=>key==='local'?'Local':'LLM API');
+ const states=Object.fromEntries(Object.entries(statuses).map(([k,v])=>[k,v.state]));
+ const ready=['local','api'].filter(k=>states[k]==='complete');
+ const [,summary]=suggestionStatus({...c,branch_states:states});
+ const waiting=['pending','queued'].includes(c.state);
  const canResume=canManage&&!locked&&!['stale','incompatible'].includes(c.state)&&Object.values(statuses).some(s=>s.can_resume);
  const consensus=c.state==='agreement'&&c.revealed&&c.local&&c.api&&c.local.label===c.api.label;
- const prediction=(p,branch,action)=>`<article class="hitl-prediction"><b>${branch}</b>${!p&&branch==='LLM API'&&statuses.api?.state==='not_needed'?`<small>${T('Không cần gọi vì Local đã đạt ngưỡng.','Not needed because the local threshold was met.')}</small>`:p?`${chip(c.schema.labels,p.label)}${!consensus?button(T('Chọn nhãn','Use label'),action,!labels.some(l=>l.enabled&&l.key===p.label)||locked?'disabled':'','sm'):''}<small>${esc(p.model)} · Prediction #${p.id}</small>`:`<small>${T('Chưa có kết quả hợp lệ.','No valid prediction yet.')}</small>`}</article>`;
- const messages=waitingForLLM(c)?{
-  pending:T('LLM đang gán nhãn sơ bộ. Kết quả sẽ tự cập nhật.','Waiting for the LLM. Results update automatically.'),
-  queued:T('Đang chờ LLM xử lý. Bạn có thể xem trước bình luận.','Queued for the LLM. You can read the comment while waiting.')
- }:{
-  stale:T('Gợi ý cũ. Hãy chọn nhãn theo bộ nhãn hiện tại.','Stale suggestion. Choose a label from the current schema.'),
-  pending:(running.join(T(' và ',' and '))||T('Mô hình','Models'))+T(' đang chạy. Gợi ý sẽ tự cập nhật.',' running. Suggestions will refresh automatically.'),
-  queued:T('Job đang chờ xử lý. Bạn vẫn có thể gán nhãn trực tiếp.','Job queued. You can still annotate directly.'),
-  interrupted:T('Lượt tạo gợi ý đã dừng. Model hiện không chạy.','Suggestion generation stopped. Models are not running.'),
-  partial_error:ready.length?T('Đã có gợi ý ','Available from ')+ready.join(T(' và ',' and '))+T('. Chưa đủ hai kết quả để kết luận đồng thuận.','. Need both branches for consensus.'):T('Chưa có kết quả hợp lệ từ mô hình.','No valid model predictions yet.'),
-  incompatible:T('Model chưa hỗ trợ bộ nhãn hiện tại.','Local model does not support the current schema.'),
+ const single=c.revealed&&!waiting&&ready.length===1&&!['stale','incompatible'].includes(c.state)&&c[ready[0]];
+ const branchState={not_needed:T('Local đã đạt ngưỡng, không cần gọi LLM.','Local met the threshold, no LLM needed.'),queued:T('Chờ chạy','Queued'),running:T('Đang chạy','Running'),interrupted:T('Đã dừng','Stopped'),paused:T('Chưa chạy','Paused'),missing:T('Không dùng trong lượt này','Not used in this run'),incompatible:T('Không tương thích với bộ nhãn','Incompatible labels'),complete:T('Đã có gợi ý','Ready')};
+ const prediction=key=>{
+  const p=c.revealed&&states[key]==='complete'?c[key]:null,local=key==='local';
+  const status=states[key]==='error'?explanation(statuses[key].reason):branchState[states[key]];
+  return `<article class="hitl-prediction"><b>${local?'Local':'LLM API'}</b>
+   ${p?`${chip(c.schema.labels,p.label)}
+    ${!single&&!consensus?button(T('Chọn nhãn','Use label'),local?'useLocal':'useApi',!labels.some(l=>l.enabled&&l.key===p.label)||locked?'disabled':'','sm'):''}
+    <small>${esc(p.model)} · Prediction #${p.id}${Number.isFinite(p.latency_ms)?' · '+Math.round(p.latency_ms)+' ms':''}</small>`:
+    `<small>${esc(status||T('Chưa có gợi ý','No suggestion yet'))}</small>`}</article>`;
+ };
+ const resume=canResume?button(T('Thử lại phần còn thiếu','Retry missing suggestions'),'resumePredictions','','sm'):'';
+ const running=['local','api'].filter(k=>states[k]==='running').map(k=>k==='api'?'LLM':'Local').join(T(' và ',' and '));
+ const messages={
+  stale:T('Gợi ý cũ. Hãy kiểm tra lại bộ nhãn trước khi duyệt.','Outdated suggestion. Check the label set before reviewing.'),
+  pending:running&&!ready.length?T(`${running} đang chạy. Gợi ý sẽ tự cập nhật.`,`${running} running. Suggestions refresh automatically.`):summary,
+  queued:summary,partial_error:summary,
+  interrupted:T('Lượt tạo gợi ý đã dừng. ','Suggestion generation stopped. ')+summary,
+  incompatible:T('Mô hình Local chưa hỗ trợ bộ nhãn này.','The local model does not support these labels.'),
   disagreement:T('Bạn quyết định nhãn cuối.','Decide the final label.')
  };
  let body='';
- if(c.revealed&&c.api&&c.state==='api_only'){
-  const usable=labels.some(l=>l.enabled&&l.key===c.api.label)&&!locked;
-  body=`<div class="hitl-suggestion-line llm-first"><span>${icon('spark',16)}${T('Nhãn sơ bộ của LLM','Preliminary LLM label')}</span>${chip(c.schema.labels,c.api.label)}
-  ${button(T('Giữ nhãn LLM','Keep LLM label')+' <kbd>Space</kbd>','useApi',usable?'':'disabled','primary sm')}</div>`;
+ if(single){
+  const local=ready[0]==='local',model=local?'Local':'LLM';
+  const usable=labels.some(l=>l.enabled&&l.key===single.label)&&!locked;
+  body=`<div class="hitl-suggestion-line llm-first"><span>${icon('spark',16)}${esc(summary)}</span>${chip(c.schema.labels,single.label)}
+   ${button(T(`Giữ nhãn ${model}`,`Keep ${model} label`)+' <kbd>Space</kbd>',local?'useLocal':'useApi',usable?'':'disabled','primary sm')}
+   ${resume}</div>`;
  }else if(consensus){
   const label=labels.find(l=>l.key===c.local.label&&l.enabled);
   body=`<div class="hitl-suggestion-line hitl-consensus" data-consensus="${esc(c.local.label)}"><span>${icon('spark',16)}${T('Hai mô hình đồng thuận','Models agree')}</span>${chip(labels,c.local.label)}${button(`${T('Dùng gợi ý','Accept suggestion')}<kbd class="kbd-on-solid">Space</kbd>`,'useConsensus',!label||locked?'disabled':'','sm')}</div>`;
- }else if(c.state==='local_confident'&&c.revealed&&c.local){
-  body=`<div class="hitl-suggestion-line">${icon('check',16)} ${T('Local đạt ngưỡng, không gọi LLM.','Local threshold met. LLM not called.')} ${chip(c.schema.labels,c.local.label)}</div>`;
  }else if(c.requires_preliminary){
   body=`<div class="hitl-suggestion-line">${icon('eye',16)}<span>${T('Hai mô hình bất đồng. Chọn nhãn độc lập trước khi xem gợi ý.','Models disagree. Choose an independent label before viewing suggestions.')}</span></div>`;
  }else{
   const disagreement=c.state==='disagreement';
-  body=`<div class="hitl-suggestion-line ${disagreement?'hitl-disagreement':''}" ${disagreement?'role="status"':''}>${icon('info',16)}<span>${disagreement?`<b>${T('Hai mô hình không đồng thuận.','Models disagree.')}</b> `:''}${messages[c.state]||T('Chưa có gợi ý đồng thuận.','No consensus suggestion yet.')}</span>${disagreement&&c.revealed&&!locked?button(T('Cần thêm ngữ cảnh','Needs context'),'needsContext','','sm'):''}${canResume?button(T('Tiếp tục tạo gợi ý','Resume suggestions'),'resumePredictions','','sm'):''}${['pending','queued'].includes(c.state)?button(T('Tải gợi ý','Refresh suggestions'),'refreshSuggestions','','sm'):!c.revealed&&ready.length?button(T('Xem gợi ý','Reveal suggestions'),'expose','','sm'):''}</div>`;
-  const branchState={not_needed:T('Không cần gọi','Not needed'),queued:T('Chờ chạy','Queued'),running:T('Đang chạy','Running'),interrupted:T('Đã dừng','Stopped'),error:T('Lỗi','Error'),paused:T('Chưa chạy','Paused'),missing:T('Chưa cấu hình','Not configured'),incompatible:T('Không tương thích','Incompatible'),complete:T('Đã có kết quả','Ready')};
-  if(!c.revealed&&Object.keys(statuses).length)body+=`<div class="hitl-branch-status">${Object.entries(statuses).map(([key,s])=>`<span title="${esc(s.message)}">${key==='local'?'Local':'LLM API'} · ${esc(branchState[s.state]||s.state)}</span>`).join('')}</div>`;
+  body=`<div class="hitl-suggestion-line ${disagreement?'hitl-disagreement':''}" role="status">
+   ${icon('info',16)}<span>${disagreement?`<b>${T('Hai mô hình không đồng thuận.','Models disagree.')}</b> `:''}${esc(messages[c.state]||summary)}</span>
+   ${disagreement&&c.revealed&&!locked?button(T('Cần thêm ngữ cảnh','Needs context'),'needsContext','','sm'):''}
+   ${resume}
+   ${waiting?button(T('Tải gợi ý','Refresh suggestions'),'refreshSuggestions','','sm'):!c.revealed&&ready.length&&!locked&&!['stale','incompatible'].includes(c.state)?button(T('Xem gợi ý','Reveal suggestions'),'expose','','sm'):''}</div>`;
  }
  if(c.revealed){
   if(Number.isFinite(c.local?.confidence)){
@@ -59,9 +73,15 @@ export function suggestion(c,labels,locked,canManage=false){
     ${c.run_options?.confidence_threshold?T(' · Ngưỡng ',' · Threshold ')+Math.round(100*c.run_options.confidence_threshold)+'%':''}
     ${bio?`<small>${T('Với câu độc hại, lấy điểm cao nhất trong các từ bị đánh dấu. Với câu còn lại, lấy điểm an toàn thấp nhất.','Uses the strongest flagged word for toxic comments and the lowest non-toxic score otherwise.')}</small>`:''}</div>`;
   }
-  body+=showContext(c)+`<details class="hitl-model-detail" ${consensus||c.state==='api_only'?'':'open'}><summary>${T('Chi tiết mô hình','Model details')}</summary><p>LLM: ${(c.api?.use_context??c.run_options?.use_context)?T('Có ngữ cảnh YouTube','With YouTube context'):T('Không dùng ngữ cảnh','No context')}</p><div class="hitl-model-results">${c.state==='api_only'?`<p>${esc(c.api.model)} · #${c.api.id} · ${Math.round(c.api.latency_ms)} ms</p>`:prediction(c.local,'Local','useLocal')+prediction(c.api,'LLM API','useApi')}</div>
-  ${Object.entries(c.branches).filter(([,v])=>v.error).map(([key,v])=>`<p class="form-error" role="alert">${esc(key)}: ${esc(v.error)}</p>`).join('')}
-  <details class="hitl-trace"><summary>${T('Thông tin dự đoán','Prediction trace')}</summary><pre>${esc(JSON.stringify({local:c.local,api:c.api,branches:c.branches},null,2))}</pre></details></details>`;
+  body+=showContext(c);
+ }
+ if(!c.requires_preliminary&&(c.revealed||Object.keys(statuses).length)){
+  body+=`<details class="hitl-model-detail" ${c.revealed&&c.state==='disagreement'?'open':''}>
+   <summary>${T('Chi tiết mô hình','Model details')}</summary>
+   ${c.revealed&&c.api?`<p>LLM · ${c.api.use_context?T('Có ngữ cảnh YouTube','With YouTube context'):T('Không dùng ngữ cảnh','No context')}</p>`:''}
+   <div class="hitl-model-results">${prediction('local')}${prediction('api')}</div>
+   ${c.revealed?`<details class="hitl-trace"><summary>${T('Thông tin dự đoán','Prediction trace')}</summary><pre>${esc(JSON.stringify({local:c.local,api:c.api,branches:c.branches},null,2))}</pre></details>`:''}
+  </details>`;
  }
  return `<section class="hitl-suggestions" aria-label="${T('Gợi ý từ mô hình','Model suggestions')}">${body}</section>`;
 }
@@ -86,7 +106,7 @@ function tools(c,draft,labels,active){
  <div class="span-list">${draft.spans.map((s,i)=>`<div class="span-chip" style="--span-color:${color(labels.find(l=>l.key===s.label))}"><span>“${esc(Array.from(c.text).slice(s.start,s.end).join(''))}”</span><b>${esc(name(labels,s.label))}</b>${button('×','removeSpan',`data-index="${i}" aria-label="${T('Xóa cụm từ','Remove span')} ${i+1}"`,'icon-btn')}</div>`).join('')||`<p class="muted">${T('Chưa đánh dấu cụm từ nào.','No spans marked.')}</p>`}</div></details>
  <div class="hitl-action-row"><label for="hitl-decision-action">${T('Xử lý khác','Other action')}</label><select id="hitl-decision-action" name="action">${actions.map(([key,text])=>`<option value="${key}" ${key===draft.action?'selected':''}>${text}</option>`).join('')}</select><button class="btn sm" type="submit" data-intent="next">${T('Áp dụng & tiếp tục','Apply & next')}</button><button class="btn sm" type="submit" data-intent="stay">${T('Lưu tại đây','Save here')}</button></div>
  <details class="hitl-timing"><summary>${T('Lịch sử và thời gian','History & timing')}</summary><p>${Math.round(c.clock?.active||0)} ${T('giây hoạt động','sec active')} · ${Math.round(c.clock?.idle||0)} ${T('giây nghỉ','sec idle')}.</p>${button(T('Tạm dừng','Pause'),'pause','','sm')}${button(T('Tiếp tục','Resume'),'resume','','sm')}
- ${c.prior_assistance?`<p>${T('Đã xem gợi ý hoặc nhãn người khác trong lượt trước.','Previously viewed suggestions or another annotator’s label.')}</p>`:''}${(c.mine.history||[]).map(h=>`<p>${esc(h.action)} · ${esc(name(h.schema_snapshot?.labels||labels,h.label))} · ${esc(h.at)}</p>`).join('')}</details>
+ ${c.prior_assistance?`<p>${T('Đã xem gợi ý hoặc nhãn người khác trong lượt trước.','Previously viewed suggestions or another annotator’s label.')}</p>`:''}${(c.mine.history||[]).map(h=>`<p>${h.action==='bulk_reuse'?T('Dùng lại nhãn cũ','Previous label reused'):h.action==='bulk_accept'?T('Duyệt hàng loạt','Bulk accepted')+' · '+(h.branch==='api'?'LLM':'Local'):esc(h.action)} · ${esc(name(h.schema_snapshot?.labels||labels,h.label))} · ${esc(h.at)}</p>`).join('')}</details>
  </details>`;
 }
 
@@ -129,7 +149,7 @@ export function workspace(c,draft,labels,preferences,position={}){
  const independent=['blind','preliminary'].includes(c.mine.status)&&!c.mine.exposed_at;
  const showContext=c.revealed&&c.state==='disagreement';
  const contextOpen=draft.context_open??{parent:showContext,video:showContext&&!c.context?.trim()};
- const status={confirmed:T('Đã lưu','Saved'),preliminary:T('Đã chọn độc lập','Independent pick'),blind:T('Chọn độc lập','Independent mode'),skipped:T('Đã bỏ qua','Skipped'),escalated:T('Chờ phân xử','Escalated'),needs_context:T('Cần ngữ cảnh','Needs context'),undecidable:T('Chưa thể quyết định','Undecidable'),resolved:T('Đã phân xử','Adjudicated')}[c.mine.status]||T('Chưa gán nhãn','Unlabelled');
+ const status={confirmed:c.mine.history?.at(-1)?.action==='bulk_reuse'?T('Dùng lại nhãn cũ','Previous label reused'):c.mine.history?.at(-1)?.action==='bulk_accept'?T('Duyệt hàng loạt','Bulk accepted'):T('Đã lưu','Saved'),preliminary:T('Đã chọn độc lập','Independent pick'),blind:T('Chọn độc lập','Independent mode'),skipped:T('Đã bỏ qua','Skipped'),escalated:T('Chờ phân xử','Escalated'),needs_context:T('Cần ngữ cảnh','Needs context'),undecidable:T('Chưa thể quyết định','Undecidable'),resolved:T('Đã phân xử','Adjudicated')}[c.mine.status]||T('Chưa gán nhãn','Unlabelled');
  return `<div class="annotation-layout hitl-annotation">${nearbyQueue(position.nearby)}<section class="panel annotation-panel">
  <div class="panel-head"><div><h2>${T('Bình luận','Comment')} #${c.comment_id}</h2>${position.total?`<span class="hitl-position">${T('Mẫu','Sample')} ${position.index} / ${position.total}</span>`:''}</div><span class="count-pill ${c.mine.status==='confirmed'?'hitl-saved':''}">${esc(status)}</span></div>
  <div class="annotation-body">${locked?`<p class="info-banner">${T('Dự án đã khóa. Quản lý cần mở khóa trước khi lưu.','Project is locked. A manager must unlock it before saving.')}</p>`:''}

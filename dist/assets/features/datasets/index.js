@@ -1,10 +1,10 @@
-import {commentCard} from '../annotation/comment-card.js?v=81478b99f937';
-import {submitImport} from './preview.js?v=81478b99f937';
-import {annotationSourceId,selectAnnotationSource} from '../../core/annotation-scope.js?v=81478b99f937';
-import {state,DEMO} from '../../core/state.js?v=81478b99f937';
-import {api,projectQuery} from '../../core/api.js?v=81478b99f937';
-import {refresh,navigate} from '../../core/events.js?v=81478b99f937';
-import {T,esc,icon,heading,btn,panel,badge,empty,num,date,modal,closeModal,field,select,textarea,formEnd,toast,jobBadge,nativeRequired} from '../../core/ui.js?v=81478b99f937';
+import {commentCard} from '../annotation/comment-card.js?v=56abe01d4a2a';
+import {submitImport} from './preview.js?v=56abe01d4a2a';
+import {annotationSourceId,selectAnnotationSource} from '../../core/annotation-scope.js?v=56abe01d4a2a';
+import {state,DEMO} from '../../core/state.js?v=56abe01d4a2a';
+import {api,projectQuery} from '../../core/api.js?v=56abe01d4a2a';
+import {refresh,navigate} from '../../core/events.js?v=56abe01d4a2a';
+import {T,esc,icon,heading,btn,panel,badge,empty,num,date,modal,closeModal,field,select,textarea,formEnd,toast,jobBadge,nativeRequired} from '../../core/ui.js?v=56abe01d4a2a';
 let labelFilter='',projectId,sourceFilter='',sort='default';
 let tab='sources',page=1,query='',filter='all',sourceId='',data={rows:[],total:0},jobs=[];
 export async function load(){

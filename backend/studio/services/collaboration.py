@@ -54,6 +54,8 @@ def branch_statuses(pair):
         config=pair.run.model_config if branch=='local' else pair.run.connection_config
         result[branch]={'state':state,'job_state':job.status if job else None,'message':messages[state],
                         'can_resume':bool(config) and not active and state in ('interrupted','error','paused')}
+        if state == 'error':
+            result[branch]['reason'] = failure_reason(pair.branches.get(branch, {}).get('error'))
     return result
 
 
@@ -147,6 +149,17 @@ def pair_disagrees(pair):
     return bool(pair.local_prediction_id and pair.api_prediction_id and
         all(pair.branches.get(b,{}).get('state')=='complete' for b in ('local','api')) and
         pair.local_prediction.label!=pair.api_prediction.label)
+
+
+def manual_review(decisions):
+    """A later retry or reveal must not change how the label was originally saved."""
+    for decision in decisions:
+        if decision.status != 'confirmed' or not decision.history:
+            continue
+        event = decision.history[-1]
+        if event.get('action') == 'confirm' and event.get('predictions') == []:
+            return True
+    return False
 
 
 @transaction.atomic
@@ -263,6 +276,8 @@ def resume_run(run_id, actor, payload):
         if not (old.model_config if branch=='local' else old.connection_config):raise ValueError('Nhánh '+branch+' chưa có cấu hình. Chọn model/API và tạo lượt mới.')
     originals=[pair for pair in old.pairs.filter(comment__source=source,comment__unusable=False).select_related('comment__source')
                if any(needs_prediction(pair,b) for b in branches)]
+    if 'expected_count' in payload and payload['expected_count'] != len(originals):
+        raise ValueError('Số bình luận cần thử lại đã thay đổi. Hãy tải lại lượt và kiểm tra trước khi xác nhận.')
     if not originals:raise ValueError('Các nhánh đã chọn đã có đủ gợi ý cho video này.')
     if (old.options.get('inference_mode')=='local_first' and branches==['api'] and
             any(p.branches['local']['state'] in ('pending','running','paused') for p in originals)):

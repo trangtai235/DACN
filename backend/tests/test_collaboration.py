@@ -62,6 +62,149 @@ class CollaborationTests(TestCase):
         return FeedbackApproval.objects.create(comment=comment, schema=schema, decision=d, decision_revision=d.revision,label=label, text=comment.text,
             text_hash=text_hash(comment.text, comment.context), source_id_snapshot=comment.source_id, approved_by=self.owner)
 
+    def test_bulk_accept_conflicts_are_explicit_scoped_and_assisted(self):
+        from studio.services.experiment_reports import review_impact
+        second = Source.objects.create(project=self.project, name='Other video')
+        Comment.objects.create(project=self.project, source=second, text='Another comment')
+        run = self.batch()
+        pair = self.execute(run)
+        path = f'studio/collaboration/runs/{run.pk}'
+        rows = self.client.get('/api/'+path).json()['rows']
+        selection = [{'id': row['id'], 'kind': row['bulk_kind']} for row in rows]
+        self.assertEqual([i['kind'] for i in selection], ['disagreement', 'disagreement'])
+        endpoint = path+'/accept-suggestions'
+        self.assertEqual(self.post(endpoint, source_id=self.source.id, selection=selection, conflict='api').status_code, 400)
+        self.assertEqual(self.post(endpoint, source_id=None, selection=selection).json()['accepted'], [])
+        self.assertFalse(Annotation.objects.exists())
+        for item, branch, label in zip(selection, ['local','api'], ['NON_TOXIC','TOXIC']):
+            result = self.post(endpoint, source_id=None, selection=[item], conflict=branch, label='invalid').json()
+            self.assertEqual(result['accepted'], [item['id']])
+            d = PairDecision.objects.get(pair_id=item['id'])
+            self.assertEqual((d.status, d.label, d.annotation.label.key), ('confirmed', label, label))
+            self.assertTrue(d.annotation.assisted)
+            self.assertEqual(d.history[-1]['action'], 'bulk_accept')
+            self.assertEqual(d.history[-1]['branch'], branch)
+            self.assertFalse(d.viewed_predictions)
+        self.assertEqual(AIExposure.objects.count(), 2)
+        self.assertFalse(GoldAnnotation.objects.exists())
+        self.assertFalse(FeedbackApproval.objects.exists())
+        self.assertEqual(self.post(endpoint, source_id=None, selection=selection, conflict='api').json()['skipped'], 2)
+        self.assertEqual(review_impact(run, {pair.pk:pair}, {}, ['NON_TOXIC','TOXIC'])['reviewed_n'], 0)
+        # Reopening a disagreement in the assisted workspace explicitly reveals both predictions.
+        self.assertEqual(self.post(f'studio/collaboration/pairs/{pair.id}/expose', assisted_view=True).status_code, 200)
+        decision(pair.id, self.owner, {'label':'TOXIC', 'revision':1, 'annotation_revision':1})
+        self.assertEqual(Annotation.objects.get(comment=self.comment).revision, 2)
+
+    def test_bulk_accept_handles_open_draft_single_suggestion_and_stale_items(self):
+        from studio.models import AnnotationEvent
+        for i in range(6):
+            Comment.objects.create(project=self.project, source=self.source, text=f'Extra {i}')
+        run = self.batch()
+        self.execute(run, api='NON_TOXIC')
+        first, single, earlier, stale, gold, other, missing = run.pairs.order_by('pk')
+        self.post(f'studio/collaboration/pairs/{first.pk}/expose', assisted_view=True)
+        single.branches['api']['state'] = 'error'
+        single.api_prediction = None
+        single.save()
+        missing.api_prediction = missing.local_prediction = None
+        missing.save()
+        path = f'studio/collaboration/runs/{run.pk}'
+        rows = self.client.get('/api/'+path).json()['rows']
+        self.assertEqual(rows[1]['bulk_kind'], 'local')
+        self.assertIsNone(rows[-1]['bulk_kind'])
+        selection = [{'id': r['id'], 'kind': r['bulk_kind']} for r in rows if r['bulk_kind']]
+        # Changes made in another tab after preview must win.
+        Annotation.objects.create(user=self.owner, comment=earlier.comment, note='keep', status='skipped')
+        Comment.objects.filter(pk=stale.comment_id).update(context='changed')
+        GoldAnnotation.objects.create(comment=gold.comment, adjudicator=self.judge, note='keep')
+        self.confirm(other, user=self.reviewer)
+        result = self.post(path+'/accept-suggestions', source_id=self.source.id, selection=selection)
+        self.assertEqual(result.json(), {'accepted':[first.pk, single.pk], 'skipped':4})
+        self.assertEqual(Annotation.objects.get(comment=earlier.comment).note, 'keep')
+        self.assertEqual(AnnotationEvent.objects.filter(action='bulk_accept').count(), 2)
+        self.assertEqual(first.decisions.get().revision, 1)
+        self.assertEqual(first.decisions.get().viewed_predictions, [first.local_prediction_id, first.api_prediction_id])
+        self.assertIsNone(self.client.get('/api/'+path).json()['rows'][0]['matches_suggestion'])
+        self.assertFalse(Annotation.objects.filter(comment__in=[stale.comment, gold.comment, missing.comment]).exists())
+
+    def test_bulk_accept_includes_api_only_suggestions_across_queue_pages(self):
+        from studio.models import PredictionPair
+        run = self.batch(model_id=None, connection_id=None)
+        comments = [Comment.objects.create(project=self.project, source=self.source, text=f'API only {i}')
+                    for i in range(55)]
+        predictions = Prediction.objects.bulk_create([
+            Prediction(comment=c, provider='api', model_version='fixture', label='TOXIC') for c in comments])
+        PredictionPair.objects.bulk_create([
+            PredictionPair(run=run, comment=c, text=c.text, text_hash=text_hash(c.text), api_prediction=prediction,
+                           branches={'local':{'state':'missing'}, 'api':{'state':'complete'}})
+            for c, prediction in zip(comments, predictions)])
+        path = f'studio/collaboration/runs/{run.pk}'
+        rows = self.client.get('/api/'+path).json()['rows']
+        selection = [{'id': r['id'], 'kind': r['bulk_kind']} for r in rows if r['bulk_kind']]
+        self.assertEqual(len(selection), 55)
+        self.assertTrue(all(item['kind']=='api' for item in selection))
+        result = self.post(path+'/accept-suggestions', source_id=None, selection=selection)
+        self.assertEqual(len(result.json()['accepted']), 55)
+        self.assertEqual(Annotation.objects.filter(assisted=True, label__key='TOXIC').count(), 55)
+        self.assertFalse(Annotation.objects.filter(comment=self.comment).exists())
+
+    def test_bulk_preview_rechecks_previous_label_and_requires_explicit_reuse(self):
+        label = ProjectLabel.objects.get(project=self.project, key='NON_TOXIC')
+        own = Annotation.objects.create(comment=self.comment, user=self.owner, label=label, revision=3,
+                                        note='keep', spans=[{'start':0,'end':5,'label':'NON_TOXIC'}])
+        run = self.batch()
+        pair = self.execute(run)
+        path = f'studio/collaboration/runs/{run.pk}'
+        url = '/api/'+path+'?bulk_preview=1'
+        self.client.force_login(self.reviewer)
+        other = self.client.get(url).json()['bulk_preview'][0]
+        self.assertIsNone(other['bulk_kind'])
+        self.assertNotIn('previous', other)
+        self.client.force_login(self.owner)
+        row = self.client.get(url).json()['bulk_preview'][0]
+        self.assertEqual(row['previous'], {'id':own.pk,'revision':3,'matches':['local']})
+        item = {'id':pair.pk, 'kind':row['bulk_kind'], 'previous_id':own.pk, 'previous_revision':3}
+        def accept():
+            return self.post(path+'/accept-suggestions', selection=[item], source_id=None, conflict='api').json()
+        self.assertEqual(accept()['accepted'], [])
+        item['reuse'] = True
+        own.revision += 1
+        own.save()
+        self.assertEqual(accept()['accepted'], [])
+        item['previous_revision'] = own.revision
+        self.assertEqual(accept()['accepted'], [pair.id])
+        d = pair.decisions.get()
+        self.assertEqual((d.label, d.note, d.annotation_id), ('NON_TOXIC', 'keep', own.pk))
+        self.assertEqual((d.history[-1]['action'], d.history[-1]['annotation_revision']), ('bulk_reuse', 4))
+        self.assertEqual(d.annotation.spans, own.spans)
+        self.assertEqual(accept()['accepted'], [])
+
+    def test_bulk_accept_respects_permissions_and_rechecks_schema(self):
+        run = self.batch()
+        pair = self.execute(run)
+        endpoint = f'studio/collaboration/runs/{run.pk}/accept-suggestions'
+        def submit(**overrides):
+            return self.post(endpoint, **{'source_id':None, 'selection':[{'id':pair.id,'kind':'disagreement'}],
+                                          'conflict':'api', **overrides})
+        self.assertEqual(submit(conflict='invalid').status_code, 400)
+        self.assertEqual(submit(selection=[]).status_code, 400)
+        self.assertEqual(submit(selection=[{'id':pair.id,'kind':'agreement'}]).json()['accepted'], [])
+        prefs = ensure(self.project)
+        prefs.locked = True
+        prefs.save()
+        self.assertEqual(submit().status_code, 403)
+        prefs.locked = False
+        prefs.save()
+        self.client.get(f'/api/studio/collaboration/pairs/{pair.pk}')
+        self.assertEqual(submit().status_code, 403)
+        self.client.force_login(User.objects.create_user(username='outsider'))
+        self.assertEqual(submit().status_code, 404)
+        self.client.force_login(self.reviewer)
+        prefs.guidelines = 'changed'
+        prefs.save()
+        self.assertEqual(submit().json()['accepted'], [])
+        self.assertFalse(Annotation.objects.exists())
+
     def test_import_preview_never_creates_a_source_or_schedules_import(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         with patch('studio.api.sources.enqueue') as schedule:
@@ -171,6 +314,37 @@ class CollaborationTests(TestCase):
         label=ProjectLabel.objects.get(project=self.project,key='TOXIC');label.enabled=False;label.save()
         with self.assertRaises(ValueError):decision(pair.pk,self.owner,{'label':'NON_TOXIC','spans':[{'start':0,'end':5,'label':'TOXIC'}]})
         self.assertFalse(Annotation.objects.filter(comment=self.comment).exists())
+
+    def test_manual_review_survives_retry_and_later_reveal(self):
+        batch = self.batch(model_id=None)
+        pair = batch.pairs.get()
+        pair.branches['api'].update(state='error', error='HTTP 429 private fixture')
+        pair.save()
+        Job.objects.filter(pk=batch.llm_job_id).update(status='complete')
+        path = f'studio/collaboration/runs/{batch.pk}'
+        detail = f'studio/collaboration/pairs/{pair.pk}'
+        def row():
+            return self.client.get('/api/'+path).json()['rows'][0]
+        response = self.client.get('/api/'+detail)
+        self.assertEqual(response.json()['prediction_status']['api']['reason'], '429')
+        self.assertNotIn('private fixture', response.content.decode())
+        self.assertFalse(row()['manual_review'])
+        self.confirm(pair, label='TOXIC')
+        self.assertTrue(row()['manual_review'])
+        with patch('core.services.jobs.dispatch'):
+            self.assertEqual(self.post(path+'/retry', branch='api', expected_count=2).status_code, 400)
+            self.assertEqual(self.post(path+'/retry', branch='api', expected_count=1).status_code, 200)
+        batch.refresh_from_db()
+        self.execute(batch, order=('api',), api='NON_TOXIC')
+        Job.objects.filter(pk=batch.llm_job_id).update(status='complete')
+        self.assertEqual(self.post(detail+'/expose', assisted_view=True).status_code, 200)
+        saved = row()
+        self.assertTrue(saved['manual_review'])
+        self.assertTrue(saved['has_suggestion'])
+        self.assertEqual(saved['mine']['label'], 'TOXIC')
+        self.assertIsNone(saved['matches_suggestion'])
+        self.assertEqual(Annotation.objects.get(comment=self.comment).revision, 1)
+        self.assertEqual(self.post(path+'/retry', branch='api', expected_count=0).status_code, 400)
 
     def test_branch_order_retry_and_request_idempotency(self):
         for order in (('local', 'api'), ('api', 'local')):

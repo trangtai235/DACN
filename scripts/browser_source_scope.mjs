@@ -159,7 +159,9 @@ try{
  await page.locator('#hitl-note').focus();
  await page.locator('.hitl-suggestions').getByText('Local đang chạy. Gợi ý sẽ tự cập nhật.',{exact:true}).waitFor({timeout:12000});
  stage='complete';
- await page.locator('.hitl-suggestions').getByText('Synthetic poll result · Prediction #900000',{exact:true}).waitFor({timeout:12000});
+ await page.locator('.hitl-suggestions [data-action="collaboration:useLocal"]').waitFor({timeout:12000});
+ assert.equal(await page.locator('.hitl-model-detail').evaluate(el=>el.open),false);
+ await page.locator('.hitl-suggestions').getByText('Synthetic poll result · Prediction #900000',{exact:true}).waitFor({state:'attached',timeout:12000});
  assert.equal(await page.locator('#hitl-note').inputValue(),'Nháp khi model đã dừng');
  assert.equal(await page.locator('#hitl-note').evaluate(el=>el===document.activeElement),true);
  assert.equal(await page.locator('input[name=label]').inputValue(),'');

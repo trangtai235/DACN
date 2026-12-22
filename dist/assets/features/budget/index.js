@@ -1,7 +1,7 @@
-import {state,DEMO} from '../../core/state.js?v=81478b99f937';
-import {api,projectQuery,exportFile} from '../../core/api.js?v=81478b99f937';
-import {refresh} from '../../core/events.js?v=81478b99f937';
-import {T,esc,heading,panel,btn,select,textarea,field,formEnd,modal,closeModal,toast,empty} from '../../core/ui.js?v=81478b99f937';
+import {state,DEMO} from '../../core/state.js?v=56abe01d4a2a';
+import {api,projectQuery,exportFile} from '../../core/api.js?v=56abe01d4a2a';
+import {refresh} from '../../core/events.js?v=56abe01d4a2a';
+import {T,esc,heading,panel,btn,select,textarea,field,formEnd,modal,closeModal,toast,empty} from '../../core/ui.js?v=56abe01d4a2a';
 let data={runs:[],claimed:[],conflicts:[]},task=null,adjudicating=false;
 const policyLabel=p=>({
  random:T('P0 · Ngẫu nhiên','P0 · Random'),

@@ -40,6 +40,9 @@ try{
  await status.locator('.is-waiting').waitFor();
  assert.equal(await status.locator('.run-meter progress').getAttribute('max'),'3');
  await capture('run-waiting');
+ await status.locator('.hitl-model-detail summary').waitFor();
+ assert.doesNotMatch(await status.innerText(),/HTTP 429/);
+ await status.locator('.hitl-model-detail summary').click();
  await status.getByText(/HTTP 429/).waitFor();
  assert.equal(await page.locator('.yt-comment-text').count(),0);
  assert.equal(await status.locator('.run-delay').count(),1);

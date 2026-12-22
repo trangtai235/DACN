@@ -64,6 +64,21 @@
   box-shadow: var(--af-shadow);
 }
 
+.hitl-bulk-scope { overflow-wrap: anywhere; }
+.hitl-bulk-counts { margin: 14px 0; }
+.hitl-bulk-counts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--af-line);
+}
+.hitl-bulk-counts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hitl-bulk-prior { padding: 12px; background: var(--af-subtle); border-radius: 8px; }
+.hitl-bulk-prior p { margin: 0; }
+.hitl-bulk-prior .check-row { margin-top: 8px; align-items: flex-start; }
+.hitl-bulk-prior [hidden] { display: none; }
+
 .hitl-progress-count {
   display: flex;
   align-items: baseline;
@@ -431,15 +446,6 @@
   font-weight: 600;
 }
 
-.hitl-branch-status {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--af-muted);
-}
-
 .hitl-annotation .hitl-model-results {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -768,6 +774,50 @@
   overflow-wrap: anywhere;
 }
 
+.hitl-review-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 12px 0;
+  font-size: 13px;
+  color: var(--af-ink-soft);
+}
+.hitl-run-summary .hitl-review-stats { justify-content: center; margin: 0; }
+.hitl-review-stats b { color: var(--af-ink); font-variant-numeric: tabular-nums; }
+.hitl-reviewer-status { display: grid; gap: 4px; justify-items: start; }
+.hitl-result {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--af-ink);
+}
+.hitl-result::before {
+  content: "";
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone, var(--af-muted));
+}
+.hitl-result.is-ok { --tone: #159472; }
+.hitl-result.is-warn { --tone: #d38716; }
+.hitl-result.is-info { --tone: #397bd5; }
+.hitl-queue .hitl-queue-comment > summary {
+  display: block;
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  list-style: none;
+}
+.hitl-queue-comment summary::-webkit-details-marker { display: none; }
+.hitl-queue-comment summary b { display: block; margin-top: 4px; font-size: 13px; color: var(--accent); }
+.hitl-queue-comment:not([open]) summary b:last-child,
+.hitl-queue-comment[open] summary > :not(:last-child) { display: none; }
+.hitl-queue-comment[open] > div { margin-top: 4px; white-space: pre-wrap; }
+
 .hitl-administration > .panel {
   margin-top: 16px;
 }
@@ -922,6 +972,7 @@
     display: block;
     padding-bottom: 8px;
   }
+  .hitl-reviewer-status { justify-items: end; text-align: right; }
   .hitl-queue .table-wrap td:not(:first-child):not(:last-child)::before {
     content: attr(data-label);
     font-size: 11px;

@@ -1,10 +1,10 @@
-import {annotationSourceId,selectAnnotationSource,sourceScopeBar,scopeDraftKind} from '../../core/annotation-scope.js?v=81478b99f937';
-import {commentCard} from './comment-card.js?v=81478b99f937';
-import {state,DEMO} from '../../core/state.js?v=81478b99f937';
-import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=81478b99f937';
-import {api,projectQuery} from '../../core/api.js?v=81478b99f937';
-import {refresh,repaint,navigate} from '../../core/events.js?v=81478b99f937';
-import {T,esc,icon,heading,btn,panel,badge,empty,toast,labelName,closeModal} from '../../core/ui.js?v=81478b99f937';
+import {annotationSourceId,selectAnnotationSource,sourceScopeBar,scopeDraftKind} from '../../core/annotation-scope.js?v=56abe01d4a2a';
+import {commentCard} from './comment-card.js?v=56abe01d4a2a';
+import {state,DEMO} from '../../core/state.js?v=56abe01d4a2a';
+import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=56abe01d4a2a';
+import {api,projectQuery} from '../../core/api.js?v=56abe01d4a2a';
+import {refresh,repaint,navigate} from '../../core/events.js?v=56abe01d4a2a';
+import {T,esc,icon,heading,btn,panel,badge,empty,toast,labelName,closeModal} from '../../core/ui.js?v=56abe01d4a2a';
 let row=null,labels=[],preferences={},sentence,spans=[],picked=new Set(),lastPick=null,note='',history=[],lastSaved=null,goldDraft=null,openedAt=Date.now();
 let expectedRevision=0,scopeId='',projectId=null;
 let autoSave=typeof localStorage!=='undefined'&&localStorage.getItem('annotaflow.manualAutoSave')==='1';

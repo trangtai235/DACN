@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -8,7 +9,7 @@ const base=process.argv[2],sessions=JSON.parse(process.env.ANNOTAFLOW_BROWSER_SE
 const browser=await chromium.launch({headless:true,...(process.env.ANNOTAFLOW_BROWSER_EXECUTABLE?{executablePath:process.env.ANNOTAFLOW_BROWSER_EXECUTABLE}:{})});
 const errors=[];
 const requests=[];
-const folder=path.resolve('backend/private_data/verification');fs.mkdirSync(folder,{recursive:true});
+const folder=fileURLToPath(new URL('../backend/private_data/verification/',import.meta.url));fs.mkdirSync(folder,{recursive:true});
 async function idle(page){await page.waitForFunction(()=>window.__smokeState?.busy===false&&!window.__smokeState.loading);}
 async function pageFor(role,route){
  const context=await browser.newContext({viewport:{width:1365,height:950}});
@@ -43,7 +44,127 @@ async function openSample(page,text){
  await idle(page);
  await page.locator('.yt-comment-text').filter({hasText:text}).waitFor();
 }
+async function checkBulkReview(){
+ const page=await pageFor('owner','human-review');
+ const open=page.locator('[data-action="collaboration:bulkAccept"]');
+ const dialog=page.locator('form[data-submit="collaboration:bulkAccept"]');
+ const confirm=dialog.locator('button[type=submit]');
+ const votes=()=>requests.filter(r=>r.endsWith('/accept-suggestions'));
+ assert.match(await page.locator('.yt-comment-text').innerText(),/\[bất đồng\]/);
+ await page.locator('.hitl-tools').evaluate(el=>el.open=true);
+ await page.locator('#hitl-workspace-slot summary').filter({hasText:'Thêm ghi chú'}).click();
+ await page.locator('#hitl-note').fill('Ghi chú cần giữ');
+ await open.click();await idle(page);
+ assert.equal(await dialog.locator('select').count(),0);
+ assert.match(await confirm.innerText(),/3 nhãn/);
+ await dialog.locator('[data-action="ui:close"]').click();
+ assert.equal(votes().length,0);
+ assert.equal(await page.locator('#hitl-note').inputValue(),'Ghi chú cần giữ');
+ await page.locator('#hitl-note').fill('');
+ await page.setViewportSize({width:360,height:800});
+ await open.click();await idle(page);
+ assert.equal(await dialog.locator('select').inputValue(),'skip');
+ assert.match(await confirm.innerText(),/3 nhãn/);
+ await dialog.locator('select').selectOption('local');
+ assert.match(await confirm.innerText(),/4 nhãn/);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+ await page.screenshot({path:path.join(folder,'bulk-mobile.png'),animations:'disabled'});
+ await dialog.locator('select').selectOption('skip');
+ await confirm.click();await idle(page);
+ assert.equal(await page.locator('#hitl-progress progress').getAttribute('value'),'3');
+ await page.setViewportSize({width:1365,height:950});
+ await open.click();await idle(page);
+ assert.equal(await confirm.isDisabled(),true);
+ await dialog.locator('select').selectOption('api');
+ await confirm.click();await idle(page);
+ assert.equal(votes().length,2);
+ assert.match(await page.locator('.hitl-run-summary').innerText(),/Đã duyệt xong lượt này/);
+ assert.equal(await open.isVisible(),true);
+ assert.equal(await open.isDisabled(),true);
+ await page.reload();await page.waitForLoadState('networkidle');
+ assert.match(await page.locator('.hitl-run-summary').innerText(),/Duyệt hàng loạt/);
+ assert.equal(await page.locator('#hitl-progress progress').getAttribute('value'),'4');
+ await page.evaluate(async()=>{window.__smokeState=(await import('/assets/core/state.js'+new URL(document.querySelector('script[type=module]').src).search)).state;});
+ await openSample(page,'[bất đồng]');
+ assert.equal(await page.locator('.hitl-annotation .count-pill').innerText(),'Duyệt hàng loạt');
+ assert.equal(await page.locator('input[name=label]').inputValue(),'NON_TOXIC');
+ await save(page,'SPAM');
+ await page.locator('.hitl-run-summary').waitFor();
+ assert.equal(await page.locator('.review-totals>div').filter({hasText:'Duyệt hàng loạt'}).locator('b').innerText(),'3');
+ assert.deepEqual(errors,[]);
+ console.log('BULK_REVIEW_OK');
+}
+async function checkRepeatedReview(){
+ const page=await pageFor('owner','human-review');
+ const open=page.getByRole('button',{name:'Đồng ý tất cả gợi ý AI'});
+ assert.equal(await page.locator('#hitl-progress progress').getAttribute('value'),'0');
+ assert.equal(await open.isEnabled(),true);
+ await page.screenshot({path:path.join(folder,'bulk-repeat.png'),animations:'disabled'});
+ await open.click();await idle(page);
+ const form=page.locator('form[data-submit="collaboration:bulkAccept"]');
+ const confirm=form.locator('[type=submit]');
+ assert.match(await confirm.innerText(),/2 nhãn/);
+ await form.locator('select').selectOption('api');
+ assert.match(await confirm.innerText(),/3 nhãn/);
+ assert.match(await form.locator('[data-prior-summary]').innerText(),/3 gợi ý trùng và 1 gợi ý khác/);
+ await form.locator('[name=reuse]').check();
+ assert.match(await confirm.innerText(),/4 nhãn/);
+ await page.screenshot({path:path.join(folder,'bulk-confirm.png'),animations:'disabled'});
+ await confirm.click();await idle(page);
+ assert.match(await page.locator('.hitl-run-summary').innerText(),/Gồm 1 nhãn cũ khác AI/);
+ assert.equal(await page.locator('#hitl-progress progress').getAttribute('value'),'4');
+ assert.equal(await open.isDisabled(),true);
+ assert.deepEqual(errors,[]);
+ console.log('BULK_REVIEW_OK');
+}
+async function checkModelStatus(){
+ const page=await pageFor('owner','human-review');
+ const action=name=>page.locator('[data-action="collaboration:'+name+'"]');
+ await action('reviewManual').click();await idle(page);
+ await action('queue').click();await idle(page);
+ const queue=page.locator('.hitl-queue');
+ const status=queue.locator('.hitl-result');
+ assert.deepEqual(await status.allTextContents(),['Gợi ý từ LLM','Cần gán nhãn thủ công','Gợi ý từ Local','Sử dụng gợi ý Local']);
+ const comment=queue.locator('.hitl-queue-comment');
+ assert.doesNotMatch(await comment.innerText(),/đoạn cuối/);
+ await comment.locator('summary').click();
+ assert.match(await comment.innerText(),/đoạn cuối/);
+ await comment.locator('summary').click();
+ await openSample(page,'[bất đồng]');
+ const details=page.locator('.hitl-suggestions .hitl-model-detail');
+ assert.equal(await details.evaluate(el=>el.open),false);
+ assert.doesNotMatch(await page.locator('.hitl-suggestions').innerText(),/HTTP 429/);
+ await details.locator('summary').click();
+ assert.match(await details.innerText(),/HTTP 429/);
+ await save(page,'NON_TOXIC');
+ await action('queue').click();await idle(page);
+ assert.match(await queue.locator('.hitl-review-stats').innerText(),/3\/4.*câu có gợi ý AI/);
+ assert.match(await queue.locator('.hitl-review-stats').innerText(),/1 câu đã duyệt thủ công/);
+ const dismiss=page.locator('[data-action="ui:dismissToast"]').first();
+ if(await dismiss.isVisible())await dismiss.click();
+ await queue.screenshot({path:path.join(folder,'review-status.png'),animations:'disabled'});
+ for(const width of [360,768]){
+  await page.setViewportSize({width,height:850});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  await queue.screenshot({path:path.join(folder,'review-status-'+width+'.png'),animations:'disabled'});
+ }
+ await page.setViewportSize({width:1365,height:950});
+ await queue.locator('#human-queue-filter').selectOption('manual');
+ assert.deepEqual(await status.allTextContents(),['Đã gán nhãn thủ công']);
+ await queue.locator('[data-action="collaboration:retryMissing"][data-branch=api]').click();await idle(page);
+ const form=page.locator('form[data-submit="collaboration:retryMissing"]');
+ assert.match(await form.innerText(),/2 bình luận/);
+ assert.match(await form.innerText(),/phát sinh phí/);
+ await form.locator('[data-action="ui:close"]').click();
+ assert.equal(requests.filter(r=>r.endsWith('/retry')||r.endsWith('/resume')).length,0);
+ assert.deepEqual(errors,[]);
+ console.log('MODEL_STATUS_OK');
+}
 try{
+ if(process.argv[3]==='bulk')await checkBulkReview();
+ else if(process.argv[3]==='repeat')await checkRepeatedReview();
+ else if(process.argv[3]==='status')await checkModelStatus();
+ else {
  const owner=await pageFor('owner','human-review');
  assert.equal(await owner.locator('nav a[href="#human-review"]').count(),1);
  assert.equal(await owner.locator('nav a[href="#manual-annotation"]').count(),1);
@@ -170,6 +291,8 @@ try{
  assert.match(await owner.locator('.yt-comment-text').innerText(),/\[lỗi dịch vụ\]/);
  await openSample(owner,'[lỗi dịch vụ]');
  assert.equal(await owner.locator('[data-consensus]').count(),0);
+ assert.match(await owner.locator('.hitl-suggestions').innerText(),/Sử dụng gợi ý Local/);
+ await owner.locator('.hitl-model-detail summary').first().click();
  await owner.locator('.hitl-suggestions').getByText('Prediction #',{exact:false}).first().waitFor();
  await save(owner,null,'needs_context','next');
  await owner.locator('.hitl-run-summary.is-pending').waitFor();
@@ -273,6 +396,7 @@ try{
  const summary={status:'BROWSER_SMOKE_OK',synthetic:true,widths:[360,768,1366],flows:['compact-workspace-controls-above-fold','optional-tools-collapsed','real-progress-after-save','skip-without-content-label','consensus-display-without-saving','accept-suggestion-saves-and-advances','label-click-saves-with-note-and-spans','failed-autosave-keeps-draft-after-reload','double-click-single-write','saved-label-survives-reload','disagreements-prioritized-and-filterable','disagreement-context-and-request','disagreement-shows-both-labels-before-selection','translation-cache-and-reload','translation-keeps-original-and-draft','translation-output-escaped','both-wrong-human-correction','api-error','feedback-approval','manual-select-before-save','human-label-export','automatic-to-human-queue','budget-pause-resume','blind-hitl-hides-queue','third-person-adjudication'],pageErrors:errors};
  fs.writeFileSync(path.join(folder,'browser-smoke.json'),JSON.stringify(summary,null,2));
  console.log('BROWSER_SMOKE_OK');
+ }
 }catch(error){
  const diagnostics=[];
  for(const [index,context] of browser.contexts().entries())for(const page of context.pages()){

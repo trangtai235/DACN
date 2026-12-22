@@ -1,4 +1,4 @@
-import {T,btn,esc} from '../../core/ui.js?v=81478b99f937';
+import {T,btn,esc} from '../../core/ui.js?v=56abe01d4a2a';
 
 export const pairedRun=run=>Boolean(run?.local_job&&run?.api_job);
 export function groupFor(row){
@@ -15,7 +15,7 @@ export function groupName(group){
   local_confident:T('Local đạt ngưỡng','Local above threshold'),
   local_fallback:T('Chỉ Local có kết quả','Local result only'),
   api_fallback:T('Chỉ LLM có kết quả','LLM result only'),
-  unavailable:T('Thiếu cả hai gợi ý','No suggestions'),
+  unavailable:T('Chưa có gợi ý AI','No AI suggestions'),
   stale:T('Phiên bản cũ','Outdated')
  })[group];
 }
@@ -42,7 +42,7 @@ export function groupPanel(run,rows,eligible,preferred){
  return `<section class="model-groups" aria-labelledby="model-groups-title">
   <small>${esc(mode)} · ${rows.length} ${T('bình luận','comments')}</small>
   <h2 id="model-groups-title">${T('Kết quả hai mô hình','Model results')}</h2>
-  <p><b>${apiErrors}</b> ${T('lỗi LLM','LLM errors')}${selective?` · <b>${saved}/${rows.length}</b> ${T('câu không cần gọi LLM','comments skipped by the LLM')}`:''}</p>
+  <p><b>${apiErrors}</b> ${T('câu chưa nhận được gợi ý từ LLM','comments without a response from the LLM')}${selective?` · <b>${saved}/${rows.length}</b> ${T('câu không cần gọi LLM','comments skipped by the LLM')}`:''}</p>
   <div class="model-group-grid">${cards}</div>
   <p>${T('Duyệt hết nhóm đã chọn, hệ thống sẽ chuyển sang các câu còn lại. Mọi nhãn đều cần người xác nhận.','After your chosen group, review continues with the remaining comments. All labels need human confirmation.')}</p>
  </section>`;

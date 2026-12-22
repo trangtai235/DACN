@@ -5,6 +5,7 @@ from .common import *
 from experiments.models import ModelRun
 from reviewing.models import ReviewTask
 from studio.services import collaboration as service
+from studio.services.bulk_review import accept_suggestions, preview_row, suggestion_kind
 from integrations import rate_limits
 from studio.services.adaptation import current_schema, compatibility, readiness, freeze_dataset
 from core.services.jobs import enqueue
@@ -102,6 +103,16 @@ def pairs(request, run_id):
     pairs=run.pairs.all()
     if source:pairs=pairs.filter(comment__source=source)
     schema=current_schema(run.project)
+    keys = {label['key'] for label in service.schema_labels(schema)}
+    if request.GET.get('bulk_preview') == '1':
+        # Compare against the reviewer's existing labels only on explicit preview.
+        items = pairs.select_related('comment', 'run__schema', 'run__local_job', 'run__llm_job',
+                                     'local_prediction', 'api_prediction').prefetch_related(
+                                         'decisions', 'comment__annotations__label').order_by('id')
+        gold = set(GoldAnnotation.objects.filter(comment__prediction_pairs__run=run).values_list('comment_id', flat=True))
+        return JsonResponse({'scope_source_id': source.pk if source else None, 'bulk_preview': [
+            preview_row(pair, request.user, service.pair_state(pair, schema=schema), list(pair.decisions.all()),
+                        pair.comment_id in gold, keys) for pair in items]})
     items=list(pairs.select_related('comment','run__project','run__schema','run__local_job','run__llm_job','local_prediction','api_prediction').prefetch_related('decisions__schema','comment__annotations').order_by('id'))
     comment_ids=[pair.comment_id for pair in items]
     gold_ids=set(GoldAnnotation.objects.filter(comment_id__in=comment_ids).values_list('comment_id',flat=True))
@@ -120,9 +131,12 @@ def pairs(request, run_id):
         review_state='awaiting_adjudication' if escalated else 'adjudicated' if gold else 'reviewed' if confirmed else 'awaiting_review'
         # Listing never reveals model labels before opening the dedicated flow.
         # Only compare the viewer's submitted decision with suggestions already revealed to them.
+        saved = mine.history[-1] if mine and mine.status == 'confirmed' and mine.history else {}
         shown = [p.label for p in (pair.local_prediction, pair.api_prediction)
-                 if p and mine and mine.status == 'confirmed' and p.id in mine.viewed_predictions]
+                 if p and saved.get('action') == 'confirm' and p.id in saved.get('predictions', [])]
         rows.append({'id': pair.id, 'comment_id': pair.comment_id,'source_id':pair.comment.source_id, 'text': pair.text, 'state': state,
+                     'manual_review': service.manual_review(decisions),
+                     'bulk_kind': suggestion_kind(pair, state, decisions, gold or bool(pair.comment.annotations.all()), keys),
                      'matches_suggestion': (mine.label in shown) if shown else None,
                      'review_seconds': mine.clock.get('active', 0) if mine and mine.status == 'confirmed' else 0,
                      'has_suggestion': any(service.prediction_ready(pair, b) for b in ('local', 'api')),
@@ -133,6 +147,19 @@ def pairs(request, run_id):
                      'can_adjudicate':can_manage and not (mine and mine.status!='draft')
                                       and not any(a.user_id==request.user.id for a in pair.comment.annotations.all())})
     return JsonResponse({'scope_source_id':source.pk if source else None,'rows': rows, 'schema': run.schema.snapshot, 'demo': run.options.get('demo', False)})
+
+
+@api
+@require_POST
+def bulk_accept(request, run_id):
+    run = get_object_or_404(AutoLabelRun.objects.select_related('project', 'schema', 'local_job', 'llm_job'),
+                            pk=run_id, schema__isnull=False)
+    project_for(request, run.project_id)
+    visible(run.project, request.user)
+    payload = data(request)
+    source = resolve_source(run.project, payload['source_id'])
+    ids = accept_suggestions(run, request.user, source, payload['selection'], payload.get('conflict', 'skip'))
+    return JsonResponse({'accepted': ids, 'skipped': len(payload['selection']) - len(ids)})
 
 
 @api
@@ -189,6 +216,7 @@ def detail_response(request,pair_id):
             ('video_title', 'video_description', 'channel', 'parent_comment') if frozen.get(k)}
             if frozen is not None else None)
     return JsonResponse({'workspace_version':1,'assisted_view_supported':True,'text_hash':pair.text_hash,'prediction_status':statuses,'id': pair.id, 'text': pair.text, 'context': pair.context, 'state': state,
+        'manual_review': service.manual_review([d]),
         'comment_id':pair.comment_id,'source_id':pair.comment.source_id,'source':pair.comment.source.name,'source_kind':pair.comment.source.kind,
         'video_id':pair.comment.source.external_id if pair.comment.source.kind=='youtube' else '',
         'video_title':src_meta.get('title', ''), 'video_channel':src_meta.get('channel', ''),
@@ -262,9 +290,10 @@ def decision_clock(request,pair_id):
 def retry(request, run_id):
     run = get_object_or_404(AutoLabelRun, pk=run_id, schema__isnull=False)
     project_for(request, run.project_id, True); visible(run.project, request.user)
-    source=resolve_source(run.project,data(request).get('source_id'))
+    payload = data(request)
+    source=resolve_source(run.project,payload.get('source_id'))
     if source and run.pairs.exclude(comment__source=source).exists():raise ValueError('Lượt cũ chứa nhiều video. Tạo lượt riêng cho video đã chọn trước khi chạy lại model.')
-    branch = data(request).get('branch')
+    branch = payload.get('branch')
     if branch not in ('local', 'api'): raise ValueError('Nhánh không hợp lệ.')
     field = 'local_job' if branch == 'local' else 'llm_job'
     with transaction.atomic():
@@ -277,7 +306,13 @@ def retry(request, run_id):
         if run.options.get('inference_mode')=='local_first' and branch=='api':
             if run.pairs.filter(branches__local__state__in=['pending','running']).exists():
                 raise ValueError('Hoàn tất nhánh Local trước khi thử lại LLM.')
-        for pair in run.pairs.select_for_update():
+        retryable = list(run.pairs.select_for_update().filter(
+            **{f'branches__{branch}__state__in': ['pending', 'error', 'running']}).order_by('pk'))
+        if 'expected_count' in payload and payload['expected_count'] != len(retryable):
+            raise ValueError('Số bình luận cần thử lại đã thay đổi. Hãy tải lại lượt và kiểm tra trước khi xác nhận.')
+        if not retryable:
+            raise ValueError('Đã có đủ gợi ý hoặc không còn bình luận cần thử lại.')
+        for pair in retryable:
             if pair.branches[branch]['state'] in ('error', 'running'):
                 pair.branches[branch]['state'] = 'pending'; pair.save(update_fields=['branches'])
         job = enqueue(run.project, request.user, 'paired_predict', {'run_id': run.pk, 'branch': branch})

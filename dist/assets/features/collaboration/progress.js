@@ -1,7 +1,8 @@
-import {T,esc,icon,btn} from '../../core/ui.js?v=81478b99f937';
-import {runProgress} from '../../core/run-watch.js?v=81478b99f937';
+import {T,esc,icon,btn} from '../../core/ui.js?v=56abe01d4a2a';
+import {runProgress} from '../../core/run-watch.js?v=56abe01d4a2a';
+import {bulkButton} from './bulk-review.js?v=56abe01d4a2a';
 
-function explanation(code){
+export function explanation(code){
  const reasons={
   '429':T('API đang giới hạn yêu cầu. Kiểm tra hạn mức trước khi thử lại.','API rate limit reached. Check your quota before retrying.'),
   '401':T('Kiểm tra khóa API.','Check the API key.'),
@@ -56,7 +57,7 @@ export function progressCard(view,manage){
    const [branch,code]=key.split(':');
    issues.push(`<li><strong>${branch==='api'?'LLM API':'Local'} · ${n}</strong> ${esc(explanation(code))}</li>`);
   }
-  if(p.ready&&view.canReview)actions.push(btn(T('Duyệt câu đã có gợi ý','Review ready comments'),'collaboration:reviewReady','primary','arrow'));
+  if(p.ready&&view.canReview)actions.push(btn(T('Duyệt câu đã có gợi ý','Review ready comments'),'collaboration:reviewReady','','arrow'));
   if(manage){
    for(const branch of ['api','local']){
     const count=p.retry[branch];
@@ -69,6 +70,7 @@ export function progressCard(view,manage){
   }
   actions.push(btn(T('Gán nhãn thủ công','Label manually'),'collaboration:reviewManual',actions.length?'':'primary','edit'));
  }
+ actions.unshift(bulkButton(Boolean(!active&&!view.offline&&p?.ready&&view.canReview&&!view.locked)));
  if(!active&&!view.offline&&manage)actions.push(btn(T('Tạo lượt mới','New run'),'collaboration:start','sm','plus'));
  const counts=p?[[p.ready,T('Có gợi ý','Ready')],[p.pending,T('Chờ xử lý','Pending')],[p.failed,T('Thiếu gợi ý','Missing')]]:[];
  return `<section class="run-status ${waiting?'is-waiting':'is-paused'}" aria-labelledby="run-status-title">
@@ -81,7 +83,7 @@ export function progressCard(view,manage){
    <progress max="${p.total}" value="${done}" aria-label="${T('Tiến độ phân tích','Analysis progress')}"></progress>`:
    `<b>${p.failed}/${p.total} ${T('bình luận chưa có gợi ý','comments without suggestions')}</b>`}</div>
    <div class="run-counts">${counts.map(([n,label])=>`<div><b>${n}</b>${label}</div>`).join('')}</div>`:''}
-  ${issues.length?`<ul>${issues.join('')}</ul>`:''}
+  ${issues.length?`<details class="hitl-model-detail"><summary>${T('Chi tiết mô hình','Model details')}</summary><ul>${issues.join('')}</ul></details>`:''}
   ${wait?`<p class="run-delay" id="run-delay">${T('Có thể thử lại LLM sau','Retry the LLM in')} <b>${wait}</b> ${T('giây. Hệ thống không tự gọi lại API.','seconds. No automatic API retries.')}</p>`:''}
   <div class="run-actions">${actions.join('')}</div>
  </section>`;
