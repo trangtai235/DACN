@@ -10,7 +10,11 @@ def index(request):
 @require_GET
 def session(request):
     user=request.user
-    return JsonResponse({'user':{'id':user.id,'username':user.username,'name':user.first_name or user.username} if user.is_authenticated else None,'mode':'api','database':'PostgreSQL 15','api_configured':bool(settings.GEMINI_API_KEY),'youtube_configured':bool(settings.YOUTUBE_API_KEY)})
+    database = connection.display_name
+    if connection.vendor == 'postgresql':
+        major, minor = divmod(connection.pg_version, 10000)
+        database = f'PostgreSQL {major}.{minor}'
+    return JsonResponse({'user':{'id':user.id,'username':user.username,'name':user.first_name or user.username} if user.is_authenticated else None,'mode':'api','database':database,'api_configured':bool(settings.GEMINI_API_KEY),'youtube_configured':bool(settings.YOUTUBE_API_KEY)})
 
 
 @require_POST

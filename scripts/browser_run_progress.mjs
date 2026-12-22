@@ -43,6 +43,8 @@ try{
  await status.getByText(/HTTP 429/).waitFor();
  assert.equal(await page.locator('.yt-comment-text').count(),0);
  assert.equal(await status.locator('.run-delay').count(),1);
+ assert.ok(await action('retryMissing').isDisabled());
+ assert.ok(await action('reviewManual').isEnabled());
  assert.equal(await status.locator('a[href="#models"]').count(),1);
  assert.equal(await action('reviewManual').count(),1);
  assert.equal(writes.length,0);
@@ -50,6 +52,9 @@ try{
  await page.setViewportSize({width:360,height:900});
  await capture('run-failed-mobile');
  await page.setViewportSize({width:1366,height:900});
+ await status.locator('.run-delay').waitFor({state:'detached'});
+ assert.ok(await action('retryMissing').isEnabled());
+ assert.equal(writes.length,0);
  await retry();
  await action('reviewReady').waitFor();
  await capture('run-partial');

@@ -31,6 +31,7 @@ services:
       TASK_ALWAYS_EAGER: '0'
       DB_HOST: db
       REDIS_URL: redis://redis:6379/0
+      LLM_RATE_CACHE_URL: redis://redis:6379/1
     ports:
       - '127.0.0.1:8000:8000'
     depends_on:
@@ -57,6 +58,7 @@ services:
       TASK_ALWAYS_EAGER: '0'
       DB_HOST: db
       REDIS_URL: redis://redis:6379/0
+      LLM_RATE_CACHE_URL: redis://redis:6379/1
     depends_on:
       web:
         condition: service_healthy

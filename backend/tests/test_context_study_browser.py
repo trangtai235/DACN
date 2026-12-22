@@ -40,7 +40,10 @@ class ContextStudyBrowserTests(StaticLiveServerTestCase):
             Comment.objects.create(project=project, source=source, text=f'Kiểm thử {i}')
         start_run(project, owner, {'connection_id':provider.pk, 'model_id':None, 'llm_first':True})
         ok = {'label':'NON_TOXIC'}
-        responses = [ValueError('HTTP 429')] * 3 + [ValueError('HTTP 503'), ok, ok, ok, ok, ok, ok]
+        from integrations.providers.base import RateLimitError
+        from types import SimpleNamespace
+        rate = RateLimitError(SimpleNamespace(headers={'Retry-After': '7'}))
+        responses = [rate] * 3 + [ValueError('HTTP 503'), ok, ok, ok, ok, ok, ok]
 
         # Let the browser see a queued snapshot, then finish the real worker with synthetic results.
         def progress_then_work(run, scope):

@@ -105,6 +105,16 @@ try{
  assert.equal(await page.locator('[role=dialog] input[value=api]').isChecked(),false);
  await page.locator('[role=dialog] form [data-action="ui:close"]').click();await idle();
  assert.equal(resumes.length,0);
+ // Another continuation of the same original run saves a label while this draft is open.
+ const csrf=(await context.cookies(base)).find(c=>c.name==='csrftoken').value;
+ async function post(path,data){
+  const result=await page.request.post(base+'/api/studio/collaboration/'+path,{headers:{'X-CSRFToken':csrf},data});
+  assert.equal(result.status(),200,await result.text());
+  return result.json();
+ }
+ const source_id=fixture.sources[3],comment_id=fixture.comments[5];
+ const sibling=await post('runs/'+fixture.interrupted+'/resume',{source_id,comment_id,branches:['local'],request_key:'sibling'});
+ await post('pairs/'+sibling.pair_id+'/decision',{source_id,label:'NON_TOXIC',note:'Ghi chú từ lượt khác',revision:0,annotation_revision:0});
  await page.locator('[data-action="collaboration:resumePredictions"]').click();await idle();
  await page.locator('[role=dialog] button[type=submit]').click();await idle();
  assert.equal(resumes.length,1);assert.deepEqual(resumes[0].branches,['local']);
@@ -118,9 +128,21 @@ try{
  await page.locator('#run-progress .is-waiting').waitFor();
  await page.locator('[data-action="collaboration:previewDraft"]').click();await idle();
  assert.equal(await page.locator('#hitl-note').inputValue(),'Nháp khi model đã dừng');
+ const conflict=page.locator('.hitl-conflict');
+ await conflict.waitFor();
+ assert.match(await conflict.innerText(),/Ghi chú từ lượt khác/);
+ assert.match(await conflict.innerText(),/Nháp khi model đã dừng/);
  await page.reload();await attach();
  assert.equal(await page.locator('#paired-run').inputValue(),resumedRun);
  assert.equal(await page.locator('#hitl-note').inputValue(),'Nháp khi model đã dừng');
+ await page.setViewportSize({width:360,height:850});
+ await page.waitForFunction(()=>document.querySelector('#sidebar').getBoundingClientRect().right<=1);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ await conflict.screenshot({path:path.join(folder,'hitl-conflict.png'),animations:'disabled'});
+ await page.locator('[data-action="collaboration:keepDraft"]').click();await idle();
+ assert.equal(await conflict.count(),0);
+ assert.equal(writes.length,2);
+ await page.setViewportSize({width:1440,height:1000});
  // Simulate asynchronous worker timing only; the API tests execute the mocked worker itself.
  let stage='running';const resumedPair=resumedRows.rows[0].id;
  const detailUrl=new RegExp(`/api/studio/collaboration/pairs/${resumedPair}\\?source=${fixture.sources[3]}$`);
@@ -145,6 +167,16 @@ try{
  assert.equal(writes.length,2);
  await page.screenshot({path:path.join(folder,'hitl-resumed-local-suggestion.png'),fullPage:true});
  await page.unroute(detailUrl);
+ await page.locator('[data-action="collaboration:sentence"][data-label="TOXIC"]').click();await idle();
+ await page.locator('.hitl-run-summary.is-complete').waitFor();
+ assert.equal(writes.length,3);
+ assert.equal(writes[2].revision,0);
+ assert.equal(writes[2].annotation_revision,1);
+ assert.equal(writes[2].note,'Nháp khi model đã dừng');
+ const latest=await (await page.request.get(base+'/api/studio/collaboration/pairs/'+resumedPair)).json();
+ assert.equal(latest.my_annotation.label,'TOXIC');
+ assert.equal(latest.my_annotation.revision,2);
+ assert.equal(latest.mine.revision,1);
  assert.deepEqual(errors,[]);
  fs.writeFileSync(path.join(folder,'source-scope-browser.json'),JSON.stringify({status:'SOURCE_SCOPE_BROWSER_OK',synthetic:true,flows:['video-card-to-filtered-HITL','mixed-old-run-filtered-by-video','progress-per-video','separate-drafts-and-reload','end-of-video-does-not-cross-source','manual-queue-and-drafts-per-video','no-predictions-no-global-fallback','automatic-run-retains-selected-source','interrupted-job-not-reported-running','resume-video-with-local-only-api-off','cancel-does-not-start-workers','resume-and-reload-retain-draft','automatic-suggestion-update-preserves-focused-note','single-model-is-not-consensus-or-human-label'],pageErrors:errors},null,2));
  console.log('SOURCE_SCOPE_BROWSER_OK');

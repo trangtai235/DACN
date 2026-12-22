@@ -14,6 +14,7 @@ from core.services.providers import local_predict, model_for
 from core.services.youtube_context import normalize_context_fields, build_comment_context
 from core.services.transformer_models import artifact_digest
 from integrations.models import ProviderConnection
+from integrations import rate_limits
 from integrations.registry import snapshot, predict as api_predict
 from integrations.providers.base import parse_result
 from studio.models import (AutoLabelRun, PredictionPair, PairDecision, Annotation, AnnotationEvent,
@@ -111,6 +112,8 @@ def run_progress(run, source):
             ready += 1
         else:
             failed += 1
+    if retry['api']:
+        wait = max(wait, rate_limits.remaining(run.connection_config))
     return {'id': run.pk, 'scope_source_id': source.pk if source else None,
             'elapsed': max(0, int((now - run.created_at).total_seconds())) if active else None,
             'total': ready + pending + failed, 'ready': ready, 'pending': pending, 'failed': failed,
@@ -166,6 +169,8 @@ def start_run(project, actor, payload):
     connection_id = None if mode in ('local_only','manual') else payload.get('connection_id', ensure(project).active_connection_id)
     connection = ProviderConnection.objects.filter(project=project, pk=connection_id, enabled=True).first() if connection_id else None
     if connection_id and not connection: raise ValueError('API không thuộc dự án hoặc đang tắt.')
+    if connection:
+        rate_limits.check_available(snapshot(connection))
     compatible = compatibility(model, schema)
     if mode in ('parallel','local_first','llm_only') and not connection:
         raise ValueError('Chọn kết nối LLM đang bật cho chế độ này.')
@@ -251,6 +256,8 @@ def resume_run(run_id, actor, payload):
         if previous.options.get('resume_of')!=old.pk or previous.options.get('source_id')!=source.pk:raise ValueError('Mã yêu cầu đã dùng cho phạm vi khác.')
         return previous
     if any(job and job.status in ('queued','running') for job in (old.local_job,old.llm_job)):raise ValueError('Lượt đang chờ/chạy; hãy đợi kết quả hoặc dừng trước khi tiếp tục.')
+    if 'api' in branches:
+        rate_limits.check_available(old.connection_config)
     if current_schema(old.project).sha256!=old.schema.sha256:raise ValueError('Bộ nhãn đã đổi. Tạo lượt mới thay vì chạy lại gợi ý cũ.')
     for branch in branches:
         if not (old.model_config if branch=='local' else old.connection_config):raise ValueError('Nhánh '+branch+' chưa có cấu hình. Chọn model/API và tạo lượt mới.')
@@ -315,6 +322,10 @@ def run_predictions(job, run, branch, start, span):
     ids = list(run.pairs.filter(**{f'branches__{branch}__state__in':['pending','error']})
                .order_by('id').values_list('id', flat=True))
     for index, pair_id in enumerate(ids):
+        # Leave untouched rows pending for a user-initiated retry. Never charge
+        # another request or mark unsent items as provider errors during a 429.
+        if branch == 'api' and rate_limits.remaining(run.connection_config):
+            break
         tick(job, start + index / len(ids) * span, 'Đang chạy nhánh ' + branch)
         with transaction.atomic():
             pair = PredictionPair.objects.select_for_update().select_related('comment').get(pk=pair_id)

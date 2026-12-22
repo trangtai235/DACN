@@ -242,6 +242,49 @@ class CollaborationTests(TestCase):
         self.assertEqual(pair.branches['api']['state'], 'error')
         self.assertEqual(Prediction.objects.count(), 1)
 
+    def test_provider_limit_preserves_local_and_only_retries_missing_items(self):
+        from integrations.providers.base import RateLimitError
+        from integrations.secrets import encrypt
+        from studio.services.collaboration import run_progress
+        from integrations import rate_limits
+        from types import SimpleNamespace
+        for text in ('Reply two', 'Reply three'):
+            Comment.objects.create(project=self.project, source=self.source, text=text)
+        self.connection.encrypted_key = encrypt('fixture-only')
+        self.connection.save()
+        run = self.batch()
+        self.execute(run, order=('local',))
+        Job.objects.filter(pk=run.local_job_id).update(status='complete')
+        rate = RateLimitError(SimpleNamespace(headers={'Retry-After': '12'}))
+        ok = {'label':'NON_TOXIC'}
+        url = f'studio/collaboration/runs/{run.pk}/retry'
+        with patch('integrations.rate_limits.time') as clock, \
+             patch('integrations.providers.openai_compatible.OpenAICompatibleAdapter.predict',
+                   side_effect=[ok,rate,ok,ok]) as remote, \
+             patch('integrations.rate_limits.acquire', side_effect=lambda cfg:rate_limits.check_available(cfg)), \
+             patch('core.services.jobs.dispatch'):
+            clock.time.return_value = 1000
+            run_branch(run.llm_job, {'run_id':run.pk, 'branch':'api'})
+            Job.objects.filter(pk=run.llm_job_id).update(status='complete')
+            run.refresh_from_db()
+            self.assertEqual(remote.call_count, 2)
+            self.assertEqual(run.pairs.filter(local_prediction__isnull=False).count(), 3)
+            self.assertEqual(run.pairs.filter(branches__api__state='pending').count(), 1)
+            self.assertEqual(run_progress(run,None)['retry']['api'], 2)
+            saved = run.pairs.get(api_prediction__isnull=False).api_prediction_id
+            denied = self.post(url,branch='api')
+            self.assertEqual(denied.status_code,429)
+            self.assertEqual(denied['Retry-After'],'12')
+            self.assertEqual(rate_limits.remaining({'id':self.connection.pk+1}),0)
+            clock.time.return_value = 1013
+            self.assertEqual(self.post(url,branch='api').status_code,200)
+            run.refresh_from_db()
+            run_branch(run.llm_job, {'run_id':run.pk,'branch':'api'})
+            self.assertEqual(remote.call_count,4)
+            self.assertEqual(run.pairs.filter(api_prediction__isnull=False).count(),3)
+            self.assertTrue(run.pairs.filter(api_prediction_id=saved).exists())
+            self.assertFalse(PairDecision.objects.exists())
+
     def test_progress_counts_comments_and_keeps_provider_errors_private(self):
         from integrations.providers.base import RateLimitError
         from types import SimpleNamespace
@@ -321,6 +364,30 @@ class CollaborationTests(TestCase):
         self.assertTrue(Annotation.objects.get().assisted)
         self.assertFalse(GoldAnnotation.objects.exists()); self.assertFalse(self.comment.first_frozen_at)
         self.assertEqual(self.post(f'studio/collaboration/pairs/{pair.pk}/decision', action='confirm', label='TOXIC', revision=1).status_code, 400)
+
+    def test_annotation_conflict_across_runs_does_not_overwrite_newer_work(self):
+        older = self.batch(model_id=None, connection_id=None).pairs.get()
+        newer = self.batch(model_id=None, connection_id=None).pairs.get()
+        path = f'studio/collaboration/pairs/{older.pk}'
+        initial = self.client.get('/api/' + path).json()
+        self.assertIsNone(initial['my_annotation'])
+        decision(newer.pk, self.owner, {'label': 'NON_TOXIC', 'note': 'from another run'})
+        for action in ('confirm', 'skip'):
+            response = self.post(path + '/decision', action=action, label='TOXIC',
+                                 revision=initial['mine']['revision'], annotation_revision=initial['annotation_revision'])
+            self.assertEqual(response.status_code, 400)
+        latest = self.client.get('/api/' + path).json()
+        self.assertEqual(latest['mine']['revision'], 0)
+        self.assertEqual(latest['annotation_revision'], 1)
+        self.assertEqual(latest['my_annotation']['label'], 'NON_TOXIC')
+        self.assertEqual(latest['my_annotation']['note'], 'from another run')
+        self.client.force_login(self.reviewer)
+        self.assertIsNone(self.client.get('/api/' + path).json()['my_annotation'])
+        self.client.force_login(self.owner)
+        response = self.post(path + '/decision', label='TOXIC', revision=0, annotation_revision=1, note='reviewed')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(Annotation.objects.get().revision, 2)
+        self.assertEqual(newer.decisions.get().label, 'NON_TOXIC')
 
     def test_agreement_can_be_both_wrong_and_human_corrects(self):
         batch = self.batch(); pair = self.execute(batch, local='TOXIC', api='TOXIC')

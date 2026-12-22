@@ -338,7 +338,12 @@ class YouTubeContextTests(TestCase):
 
     def test_paired_runs_with_and_without_context_share_text_hash_and_compare_cleanly(self):
         off, on = self.start(use_context=False), self.start(use_context=True)
-        self.assertEqual(list(off.pairs.values_list('text_hash', flat=True)), list(on.pairs.values_list('text_hash', flat=True)))
+        # A database scan need not return either run in insertion order.
+        # Check the hash for each comment, including its identity in both runs.
+        self.assertEqual(
+            list(off.pairs.order_by('comment_id').values_list('comment_id', 'text_hash')),
+            list(on.pairs.order_by('comment_id').values_list('comment_id', 'text_hash')),
+        )
         self.assertEqual(off.options['prompt_version'], PROMPT_VERSION)
         self.assertEqual(on.options['prompt_version'], CONTEXT_PROMPT_VERSION)
         self.references()

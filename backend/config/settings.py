@@ -30,6 +30,14 @@ GEMINI_API_KEY=os.getenv('GEMINI_API_KEY','');GEMINI_MODEL=os.getenv('GEMINI_MOD
 GEMINI_INPUT_PRICE=float(os.getenv('GEMINI_INPUT_PRICE','0'));GEMINI_OUTPUT_PRICE=float(os.getenv('GEMINI_OUTPUT_PRICE','0'))
 YOUTUBE_API_KEY=os.getenv('YOUTUBE_API_KEY','')
 CELERY_BROKER_URL=os.getenv('REDIS_URL','redis://localhost:6379/0')
+# Native mode uses one process. Compose shares the LLM request limits across workers.
+LLM_REQUEST_INTERVAL = max(1, int(os.getenv('LLM_REQUEST_INTERVAL', '1')))
+if os.getenv('LLM_RATE_CACHE_URL'):
+    CACHES = {
+        'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
+        'llm_limits': {'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+                       'LOCATION': os.environ['LLM_RATE_CACHE_URL'], 'KEY_PREFIX': 'annotaflow'},
+    }
 CELERY_TASK_ALWAYS_EAGER=os.getenv('TASK_ALWAYS_EAGER','0')=='1'
 CELERY_TASK_EAGER_PROPAGATES=True;CELERY_TASK_TIME_LIMIT=3600;CELERY_TASK_SOFT_TIME_LIMIT=3500
 

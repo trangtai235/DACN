@@ -1,5 +1,5 @@
 """Small provider contract; adapters never write annotations or accept executable artifacts."""
-import json,re,time
+import json,math,re,time
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 from django.conf import settings
@@ -7,13 +7,14 @@ LABELS=('NON_TOXIC','TOXIC')
 
 
 class RateLimitError(ValueError):
-    def __init__(self, response):
+    def __init__(self, response, *, retry_after=None):
         super().__init__('HTTP 429: Kiểm tra hạn mức hoặc thử lại sau.')
         value = getattr(response, 'headers', {}).get('Retry-After', '')
-        self.retry_after = None
+        self.retry_after = retry_after
         try:
             seconds = int(value) if value.isdigit() else parsedate_to_datetime(value).timestamp() - time.time()
-            self.retry_after = max(0, int(seconds))
+            if seconds <= 2_147_483_647:
+                self.retry_after = max(0, math.ceil(seconds))
         except (ValueError, TypeError, OverflowError, OSError):
             pass
 

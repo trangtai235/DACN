@@ -1,5 +1,5 @@
-import {T,esc,icon,btn} from '../../core/ui.js?v=9e27dfbc565b';
-import {runProgress} from '../../core/run-watch.js?v=9e27dfbc565b';
+import {T,esc,icon,btn} from '../../core/ui.js?v=81478b99f937';
+import {runProgress} from '../../core/run-watch.js?v=81478b99f937';
 
 function explanation(code){
  const reasons={
@@ -30,6 +30,7 @@ function branchProgress(view,p,done){
 }
 export function progressCard(view,manage){
  const p=view.progress,actions=[],issues=[];
+ const wait=secondsLeft(view);
  const active=p?.active,waiting=active&&!view.offline;
  const done=p?p.total-p.pending:0,percent=p?.total?Math.floor(done*100/p.total):0;
  const title=view.offline?T('Chưa cập nhật được tiến độ','Progress unavailable'):
@@ -61,7 +62,8 @@ export function progressCard(view,manage){
     const count=p.retry[branch];
     if(!count)continue;
     const label=branch==='api'?'LLM API':'Local';
-    actions.push(btn(`${T('Thử lại','Retry')} ${label} (${count})`,'collaboration:retryMissing',actions.length?'':'primary','refresh',`data-branch="${branch}"`));
+    const lock=branch==='api'&&wait?' disabled data-wait-llm aria-describedby="run-delay"':'';
+    actions.push(btn(`${T('Thử lại','Retry')} ${label} (${count})`,'collaboration:retryMissing',actions.length?'':'primary','refresh',`data-branch="${branch}"${lock}`));
    }
    if(view.run.api_job)actions.push(`<a class="btn" href="#models">${T('Đổi API','Change API')}</a>`);
   }
@@ -69,7 +71,6 @@ export function progressCard(view,manage){
  }
  if(!active&&!view.offline&&manage)actions.push(btn(T('Tạo lượt mới','New run'),'collaboration:start','sm','plus'));
  const counts=p?[[p.ready,T('Có gợi ý','Ready')],[p.pending,T('Chờ xử lý','Pending')],[p.failed,T('Thiếu gợi ý','Missing')]]:[];
- const wait=secondsLeft(view);
  return `<section class="run-status ${waiting?'is-waiting':'is-paused'}" aria-labelledby="run-status-title">
   <div class="run-status-icon">${waiting?'<span class="run-spinner" aria-hidden="true"></span>':icon('info',28)}</div>
   <small>${T('Lượt hỗ trợ','Assisted run')} #${esc(view.run.id)}</small>
@@ -81,7 +82,7 @@ export function progressCard(view,manage){
    `<b>${p.failed}/${p.total} ${T('bình luận chưa có gợi ý','comments without suggestions')}</b>`}</div>
    <div class="run-counts">${counts.map(([n,label])=>`<div><b>${n}</b>${label}</div>`).join('')}</div>`:''}
   ${issues.length?`<ul>${issues.join('')}</ul>`:''}
-  ${wait?`<p class="run-delay">${T('Nên thử lại sau','Suggested wait')} <b>${wait}</b> ${T('giây. Hệ thống không tự gọi lại API.','seconds. No automatic API retries.')}</p>`:''}
+  ${wait?`<p class="run-delay" id="run-delay">${T('Có thể thử lại LLM sau','Retry the LLM in')} <b>${wait}</b> ${T('giây. Hệ thống không tự gọi lại API.','seconds. No automatic API retries.')}</p>`:''}
   <div class="run-actions">${actions.join('')}</div>
  </section>`;
 }
@@ -103,5 +104,13 @@ export function tickDelay(view){
  if(!delay)return;
  const seconds=secondsLeft(view);
  if(seconds)delay.querySelector('b').textContent=seconds;
- else delay.remove();
+ else{
+  const retry=delay.closest('.run-status')?.querySelector('[data-wait-llm]');
+  if(retry){
+   retry.disabled=false;
+   retry.removeAttribute('data-wait-llm');
+   retry.removeAttribute('aria-describedby');
+  }
+  delay.remove();
+ }
 }

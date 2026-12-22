@@ -21,7 +21,7 @@ Hướng dẫn lệnh và demo không cần API key: [docs/DEMO_SCRIPT_VI.md](do
 Đối chiếu phần kế thừa/đóng góp: [docs/CONTRIBUTION_MATRIX.md](docs/CONTRIBUTION_MATRIX.md).
 Protocol và giới hạn: [docs/EXPERIMENT_PROTOCOL.md](docs/EXPERIMENT_PROTOCOL.md),
 [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
-Chưa có kết quả thực nghiệm người dùng/API thật mới; demo scripted không là số liệu nghiên cứu.
+Kịch bản demo dùng để kiểm tra luồng thao tác. Khi đánh giá mô hình, cần tách kết quả gọi API thật và nhãn tham chiếu do người đọc độc lập xác nhận.
 
 Dataset ViHOS, mã train gốc và hồ sơ đối chiếu được bổ sung trong `datasets/`,
 `training/`. Xem [hướng dẫn tích hợp và minh chứng train](docs/HUONG_DAN_TICH_HOP_DATASET_VA_MINH_CHUNG_TRAIN.md).
@@ -30,7 +30,7 @@ Nhánh **huong-moi**: ML Local tự gán nhãn; khi có API key, LLM chạy song
 trên cùng dữ liệu và bộ nhãn. Trang kết quả có biểu đồ tỷ lệ nhãn, thời gian từng
 luồng, lọc bất đồng và xuất CSV. Xem [hướng dẫn tự gán nhãn](docs/AUTO_LABEL_VI.md).
 
-Website đồ án chuyên ngành cho nhóm 3 người, viết mới bằng **Django 5.2 + PostgreSQL 15**, tham khảo [AnnotaHub](https://github.com/vdhong/AnnotaHub). Giao diện navy, tiếng Việt/Anh, responsive. Không dùng máy chủ, tài khoản hay thương hiệu của AnnotaHub.
+Website đồ án chuyên ngành cho nhóm 3 người, viết mới bằng **Django 5.2 + PostgreSQL**, tham khảo [AnnotaHub](https://github.com/vdhong/AnnotaHub). Mục Tài khoản hiển thị phiên bản PostgreSQL đang kết nối. Giao diện navy, tiếng Việt/Anh, responsive. Không dùng máy chủ, tài khoản hay thương hiệu của AnnotaHub.
 
 ## Chạy trên Windows — không cần Docker
 
@@ -45,6 +45,19 @@ Reload/chuyển trang vẫn giữ app chạy. Ctrl+C hoặc đóng terminal BAT 
 Phiên đăng nhập của cửa sổ này được giữ trong `backend/private_data/native-browser/`; các cửa sổ trình duyệt thông thường không bị đóng. PostgreSQL chạy riêng để lưu dữ liệu.
 
 Xem [QUICKSTART_VI.md](QUICKSTART_VI.md). Cách này không cần Docker, WSL, Redis hoặc GPU. Tác vụ dùng 2 luồng trong tiến trình web, phù hợp local/nhóm nhỏ; không phải hàng đợi production bền vững. Có recovery sau khi tiến trình dừng.
+
+## Khi LLM giới hạn yêu cầu (HTTP 429)
+
+Mỗi kết nối LLM từ xa mặc định gửi cách nhau ít nhất 1 giây. Có thể tăng
+`LLM_REQUEST_INTERVAL` trong `.env.local` (Windows) hoặc `.env` (Docker) rồi khởi động lại.
+Windows lưu thời gian chờ trong tiến trình web. Docker Compose dùng chung Redis
+cho web và worker qua `LLM_RATE_CACHE_URL`.
+
+Khi nhận lỗi 429 trong lượt hỗ trợ, AnnotaFlow tạm dừng gửi qua kết nối đó
+theo `Retry-After` của nhà cung cấp, mặc định 60 giây nếu thiếu thông tin.
+Bạn vẫn có thể dùng kết quả Local hoặc gán nhãn thủ công. Khi hết đếm ngược,
+chọn **Thử lại LLM API** để chạy những câu còn thiếu. Ứng dụng không tự gửi lại
+yêu cầu có thể tính phí.
 
 ## Các chức năng đã triển khai
 

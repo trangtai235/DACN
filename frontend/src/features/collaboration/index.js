@@ -97,6 +97,43 @@ function showSummary(){
 }
 const viewState=()=>writeDraft(scopeDraftKind('pair-view',scopeId),{run_id:runId,queue_filter:queueFilter});
 function defaultDraft(c){return {pair_id:c.id,run_id:runId,source_id:c.source_id,text:c.text,selected_label:c.mine.label||c.mine.preliminary_label||'',note:c.mine.note||'',action:c.requires_preliminary?'preliminary':'confirm',spans:structuredClone(c.my_spans||[]),picked:[],last_pick:null,revision:c.mine.revision,annotation_revision:c.annotation_revision,queue_filter:queueFilter,open:true};}
+function continuedDraft(editing,result,source){
+ // A new pair has its own decision. Only carry edits, never an old write token.
+ const {text,selected_label,note,action,spans,picked,last_pick,tools_open,context_open,translation,queue_filter}=editing;
+ const draft={pair_id:result.pair_id,run_id:result.id,source_id:Number(source),text,tools_open,context_open,translation,queue_filter,open:true};
+ if(selected_label||note||spans.length||picked.length||!['confirm','preliminary'].includes(action)){
+  Object.assign(draft,{selected_label,note,action,spans,picked,last_pick,origin_revision:editing.annotation_revision});
+ }
+ return draft;
+}
+async function checkDraft(c,draft){
+ if(c.mine.revision===draft.revision&&c.annotation_revision===(draft.origin_revision??draft.annotation_revision))return;
+ // Older native servers expose the shared label only in the manual workspace.
+ // Read it only after assistance was revealed, and only for this exact comment.
+ let saved=c.my_annotation;
+ if(saved===undefined&&c.revealed&&c.annotation_revision){
+  const {comment}=await api('studio/workspace'+projectQuery()+'&source='+c.source_id+'&comment='+c.comment_id);
+  if(comment?.id===c.comment_id&&comment.mine?.revision===c.annotation_revision)saved=comment.mine;
+ }
+ c.conflict={saved};
+}
+function resolveDraft(useSaved){
+ if(!current?.conflict||!pairDraft||locked())return;
+ const saved=current.conflict.saved;
+ delete pairDraft.origin_revision;
+ if(useSaved){
+  const fresh=defaultDraft(current);
+  if(saved)Object.assign(fresh,{selected_label:saved.label||'',note:saved.note||'',spans:structuredClone(saved.spans),action:saved.status==='skipped'?'skip':'confirm'});
+  pairDraft={...pairDraft,...fresh};
+ }else{
+  pairDraft.revision=current.mine.revision;
+  pairDraft.annotation_revision=current.annotation_revision;
+ }
+ delete current.conflict;
+ drawPair();persistDraft();
+ const options=form()?.querySelector('.sentence-options');
+ (options?.querySelector('.selected')||options?.querySelector('button'))?.focus();
+}
 export async function load(){
  if(DEMO)return;
  preparing=null;readyOnly=false;queuePage=0;showGroups=false;preferredGroup='disagreement';
@@ -132,7 +169,7 @@ export async function load(){
  }
  if(readyOnly&&!rows.some(r=>r.id===restorePairId&&r.has_suggestion)){restorePairId=null;current=null;pairDraft=null;}
  if(restorePairId&&!rows.some(r=>r.id===restorePairId))restorePairId=null;
- if(finishedQueue()&&!(restorePairId&&saved?.revisiting)){
+ if(finishedQueue()&&!(restorePairId&&(saved?.revisiting||saved?.conflict_pending))){
   current=null;pairDraft=null;restorePairId=null;
  }
  if(pairedRun(run)){
@@ -225,6 +262,7 @@ export function persistDraft(){
  const f=form();if(!f||!current?.mine||!pairDraft)return;
  const contextOpen=Object.fromEntries([...document.querySelectorAll('#hitl-workspace-slot [data-comment-context]')].map(el=>[el.dataset.commentContext,el.open]));
  Object.assign(pairDraft,{selected_label:f.elements.label.value,note:f.elements.note.value,action:f.elements.action.value,tools_open:Boolean(f.querySelector('.hitl-tools')?.open),context_open:contextOpen,queue_filter:queueFilter,open:true});
+ pairDraft.conflict_pending=Boolean(current.conflict);
  writeDraft(scopeDraftKind('pair',scopeId),pairDraft);writeDraft('pair-'+current.id,pairDraft);
 }
 export async function beforeLeave(route){persistDraft();viewState();rememberWorkspace(state.route==='collaboration'?'collaboration':'human-review');if(!['collaboration','human-review'].includes(route))await decisionClock('pause').catch(()=>{});}
@@ -246,12 +284,19 @@ async function openPair(id,preserve=true){
  const catalog=await api('studio/labels'+projectQuery());
  if(sequence!==requestSequence)return;
  const showContext=current?.id===value.id&&!current.revealed&&value.revealed&&value.state==='disagreement';
- current=value;labelCatalog=catalog;state.workspace.labels=catalog.labels;
- const pointer=readDraft(scopeDraftKind('pair',scopeId)),saved=pointer?.pair_id===current.id?pointer:readDraft('pair-'+current.id);
- pairDraft=saved&&saved.text===current.text?{...defaultDraft(current),...saved}:defaultDraft(current);
+ const pointer=readDraft(scopeDraftKind('pair',scopeId)),saved=pointer?.pair_id===value.id?pointer:readDraft('pair-'+value.id);
+ const draft=defaultDraft(value);
+ if(saved?.pair_id===value.id&&saved.text===value.text){
+  Object.assign(draft,saved);
+  await checkDraft(value,draft);
+  if(!value.conflict)delete draft.origin_revision;
+ }
+ if(sequence!==requestSequence)return;
+ current=value;pairDraft=draft;labelCatalog=catalog;state.workspace.labels=catalog.labels;
  pairDraft.revisiting=finishedQueue();
  if(showContext)delete pairDraft.context_open;
  if(current.requires_preliminary&&pairDraft.action==='confirm')pairDraft.action='preliminary';if(!current.requires_preliminary&&pairDraft.action==='preliminary')pairDraft.action='confirm';drawPair();persistDraft();
+ if(current.conflict)form()?.querySelector('.hitl-conflict')?.scrollIntoView({block:'nearest'});
  const queue=document.querySelector('#hitl-queue-body');
  queue?.querySelector('tr[aria-current="true"]')?.removeAttribute('aria-current');
  queue?.querySelector(`[data-action="collaboration:open"][data-id="${current.id}"]`)?.closest('tr')?.setAttribute('aria-current','true');
@@ -291,14 +336,18 @@ function startTranslation(checkOnly=false){
  })();translationTasks.set(view.id,task);
 }
 async function refreshPredictions(manual=false){
- if(!current||predictionRefreshing)return;
+ if(!current||current.conflict||predictionRefreshing)return;
  predictionRefreshing=true;
  const id=current.id,scope=scopeId,sequence=requestSequence;
  try{
   let value=await api(`studio/collaboration/pairs/${id}${scope?'?source='+encodeURIComponent(scope):''}`);
   if(sequence!==requestSequence||current?.id!==id||scopeId!==scope||(!manual&&state.busy))return;
   if(canExposePredictions(value))value=await exposePredictions(id);
-  if(sequence!==requestSequence||current?.id!==id||scopeId!==scope||(!manual&&state.busy)||!['human-review','collaboration'].includes(state.route))return;
+  if(sequence!==requestSequence||current?.id!==id||current.conflict||scopeId!==scope||(!manual&&state.busy)||!['human-review','collaboration'].includes(state.route))return;
+  if(value.mine.revision!==pairDraft.revision||value.annotation_revision!==pairDraft.annotation_revision){
+   await checkDraft(value,pairDraft);
+   if(sequence!==requestSequence||current?.id!==id||scopeId!==scope||(!manual&&state.busy))return;
+  }
   persistDraft();const phaseChanged=current.requires_preliminary!==value.requires_preliminary||
    waitingForLLM(current)!==waitingForLLM(value)||(value.state==='api_only'&&current.state!==value.state);
   const showContext=value.revealed&&value.state==='disagreement'&&!(current.revealed&&current.state==='disagreement');
@@ -307,7 +356,7 @@ async function refreshPredictions(manual=false){
   if(queueChanged){row.state=value.state;drawQueue();}
   if(showContext)delete pairDraft.context_open;
   if(phaseChanged){if(value.requires_preliminary)pairDraft.action='preliminary';else if(pairDraft.action==='preliminary')pairDraft.action='confirm';}
-  if(phaseChanged){drawPair();persistDraft();}
+  if(phaseChanged||current.conflict){drawPair();persistDraft();}
   else{
    const slot=document.querySelector('.hitl-suggestions');if(slot)slot.outerHTML=suggestion(current,labelCatalog.labels,locked(),state.workspace.project.can_manage);
    if(showContext){
@@ -365,6 +414,7 @@ function retryDialog(branch){
   ${formEnd(T('Xác nhận thử lại','Confirm retry'))}</form>`);
 }
 export async function action(name,el,event){
+ if(name==='useSaved'||name==='keepDraft'){resolveDraft(name==='useSaved');return;}
  if(name==='groups'){
   modal(T('Thống kê lượt','Review statistics')+' #'+runId,groupPanel(selectedRun(),rows,eligibleReview,preferredGroup));
   return;
@@ -494,18 +544,32 @@ export async function submit(name,f,event){
   persistDraft();const editing=structuredClone(pairDraft),branches=[...f.querySelectorAll('input[name=branch]:checked')].map(input=>input.value);
   if(!branches.length)throw new Error(T('Chọn ít nhất một nhánh để tiếp tục.','Choose at least one branch to continue.'));
   const result=await api(`studio/collaboration/runs/${runId}/resume`,{source_id:v.source_id,branches,request_key:f.dataset.requestKey,comment_id:current.comment_id});
-  if(result.pair_id)writeDraft(scopeDraftKind('pair',v.source_id),{...editing,pair_id:result.pair_id,run_id:result.id,revision:0,source_id:Number(v.source_id),open:true});
+  if(result.pair_id)writeDraft(scopeDraftKind('pair',v.source_id),continuedDraft(editing,result,v.source_id));
   selectAnnotationSource(v.source_id);scopeId=String(v.source_id);runId=result.id;current=null;pairDraft=null;viewState();closeModal();await refresh();toast(T('Đã tạo lượt tiếp tục cho video này. Gợi ý sẽ tự cập nhật.','Continuation run created for this video. Suggestions will update automatically.'));return;
  }
  if(name==='report'){await exportFile(`studio/collaboration/report?project=${project}&runs=${encodeURIComponent(v.runs)}&bootstrap=1${sourceQuery()}`,'paired-experiment.json');closeModal();return;}
  if(name==='decision'){
+  if(current?.conflict)return;
   persistDraft();if(['confirm','preliminary'].includes(v.action)&&!labelCatalog.labels.some(l=>l.enabled&&l.key===v.label))throw new Error(T('Chọn nhãn đang dùng; bản nháp được giữ.','Select an active label; draft kept.'));
   const id=current.id,editing=structuredClone(pairDraft),fields=f.querySelector('fieldset');
   const pill=document.querySelector('.hitl-annotation .count-pill'),prevPill=pill?.textContent||'';
   if(pill){pill.textContent=T('Đang lưu…','Saving…');pill.classList.add('hitl-saving');}
   fields.disabled=true;
   try{await api(`studio/collaboration/pairs/${id}/decision`,{...v,spans:editing.spans,revision:editing.revision,annotation_revision:editing.annotation_revision,source_id:scopeId||null});}
-  catch(error){if(pill){pill.textContent=prevPill;pill.classList.remove('hitl-saving');}throw error;}
+  catch(error){
+   if(pill){pill.textContent=prevPill;pill.classList.remove('hitl-saving');}
+   if([400,409].includes(error.status)&&current?.id===id){
+    const sequence=requestSequence;
+    const latest=await api('studio/collaboration/pairs/'+id+(scopeId?'?source='+encodeURIComponent(scopeId):''));
+    await checkDraft(latest,editing);
+    if(sequence===requestSequence&&current?.id===id&&latest.conflict){
+     current=latest;drawPair();persistDraft();
+     form()?.querySelector('.hitl-conflict')?.focus();
+     return;
+    }
+   }
+   throw error;
+  }
   finally{fields.disabled=false;}
   clearDraft(scopeDraftKind('pair',scopeId));clearDraft('pair-'+id);pairDraft=null;
   await openPair(id,false);
@@ -549,7 +613,7 @@ export async function change(e){
  if(e.target.id==='paired-run'){persistDraft();if(current&&['blind','preliminary'].includes(current.mine.status)&&!current.mine.exposed_at){e.target.value=runId;toast(T('Hoàn tất hoặc bỏ qua mẫu độc lập trước khi đổi lượt.','Finish or skip the blind sample before switching runs.'));return;}await decisionClock('pause').catch(()=>{});clearDraft(scopeDraftKind('pair',scopeId));runId=e.target.value;current=null;pairDraft=null;viewState();await refresh();}
 }
 export function keyboard(e){
- if(!current||!form())return;
+ if(!current||current.conflict||!form())return;
  if(/^[1-9]$/.test(e.key)){const l=labelCatalog.labels.filter(l=>l.enabled)[Number(e.key)-1];if(l)[...document.querySelectorAll('[data-action="collaboration:sentence"]')].find(b=>b.dataset.label===l.key)?.click();return;}
  if(e.key==='Enter'){e.preventDefault();form().querySelector(`[type="submit"][data-intent="${e.shiftKey?'next':'stay'}"]:not(:disabled)`)?.click();return;}
  if(e.key==='ArrowRight'){e.preventDefault();document.querySelector('[data-action="collaboration:next"]:not(:disabled)')?.click();return;}

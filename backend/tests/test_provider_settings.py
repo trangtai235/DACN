@@ -135,6 +135,32 @@ class ProviderSettingsTests(TestCase):
 
 
 class NetworkAndSentenceTests(SimpleTestCase):
+    def test_provider_pacing_waits_for_slot_and_keeps_connections_separate(self):
+        from integrations import rate_limits
+        config={'id':123,'configured_at':'fixture'}
+        with patch('integrations.rate_limits._cache') as cache, patch('integrations.rate_limits.time') as clock:
+            cache.return_value.get.return_value=0
+            cache.return_value.add.side_effect=[False,True]
+            clock.time.return_value=100
+            clock.monotonic.return_value=100
+            rate_limits.acquire(config)
+            clock.sleep.assert_called_once()
+            self.assertEqual(cache.return_value.add.call_count,2)
+
+    def test_retry_after_date_rounds_up_and_malformed_header_uses_default(self):
+        from integrations.providers.base import RateLimitError
+        from integrations import rate_limits
+        from types import SimpleNamespace
+        def limited(value):
+            return RateLimitError(SimpleNamespace(headers={'Retry-After':value}))
+        with patch('integrations.providers.base.time.time',return_value=0.4):
+            self.assertEqual(limited('Thu, 01 Jan 1970 00:00:05 GMT').retry_after,5)
+        error=limited('bad-header')
+        with patch('integrations.rate_limits._cache') as cache:
+            cache.return_value.get.return_value=0
+            rate_limits.pause({'id':999},error)
+            self.assertEqual(error.retry_after,60)
+
     def test_private_and_metadata_urls_rejected(self):
         for url in ['http://api.river.ai/v1','https://169.254.169.254/latest','https://127.0.0.1/v1',
                     'https://[::1]/v1','https://10.0.0.1/v1','https://metadata.google.internal/v1',

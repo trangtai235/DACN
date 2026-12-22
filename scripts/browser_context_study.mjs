@@ -43,7 +43,24 @@ try{
  const stale=other.waitForResponse(r=>r.url().endsWith('/decision'));
  await other.locator('[data-action="collaboration:sentence"][data-label="TOXIC"]').click();
  assert.equal((await stale).status(),400);
- await other.locator('.form-error-slot').filter({hasText:'phiên khác'}).waitFor();
+ const conflict=other.locator('.hitl-conflict');
+ await conflict.waitFor();
+ assert.match(await conflict.innerText(),/phiên khác/);
+ assert.deepEqual(await conflict.locator('.hitl-conflict-choices strong').allInnerTexts(),['Không độc hại','Độc hại']);
+ assert.ok(await other.locator('[data-action="collaboration:sentence"]').first().isDisabled());
+ // Simulate refreshing the current Windows session with a pre-update backend and a stale draft.
+ await other.route(/\/api\/studio\/collaboration\/pairs\/\d+(?:\?.*)?$/,async route=>{
+  const response=await route.fetch(),detail=await response.json();
+  delete detail.my_annotation;
+  await route.fulfill({response,json:detail});
+ });
+ await other.reload();
+ await conflict.waitFor();
+ assert.deepEqual(await conflict.locator('.hitl-conflict-choices strong').allInnerTexts(),['Không độc hại','Độc hại']);
+ await conflict.screenshot({path:path.join(folder,'hitl-conflict-legacy.png'),animations:'disabled'});
+ await other.locator('[data-action="collaboration:useSaved"]').click();
+ await conflict.waitFor({state:'detached'});
+ assert.equal(await other.locator('input[name=label]').inputValue(),'NON_TOXIC');
  await other.close();
  await page.locator('[data-action="collaboration:sentence"][data-label="NON_TOXIC"]').click();
  await page.waitForFunction(()=>document.querySelector('#hitl-progress progress').value===2);

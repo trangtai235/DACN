@@ -5,6 +5,17 @@ from core.models import Membership, Project
 
 
 class AccountTests(TestCase):
+    def test_session_names_the_database_in_use(self):
+        from django.db import connection
+        name = self.client.get('/api/session').json()['database']
+        if connection.vendor == 'postgresql':
+            with connection.cursor() as cursor:
+                cursor.execute('SHOW server_version_num')
+                major, minor = divmod(int(cursor.fetchone()[0]), 10000)
+            self.assertEqual(name, f'PostgreSQL {major}.{minor}')
+        else:
+            self.assertEqual(name, connection.display_name)
+
     def payload(self, **changes):
         return {'username':'new_student','first_name':'Sinh viên mới','email':'student@example.test',
                 'password':'Annotation-Project!47','password_confirm':'Annotation-Project!47',**changes}

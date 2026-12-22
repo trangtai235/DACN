@@ -1,4 +1,4 @@
-import {T,select,esc,field} from './ui.js?v=9e27dfbc565b';
+import {T,select,esc,field} from './ui.js?v=81478b99f937';
 
 const presets = {
  all:['video_title','video_description','parent_comment'],

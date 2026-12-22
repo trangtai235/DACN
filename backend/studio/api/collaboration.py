@@ -5,6 +5,7 @@ from .common import *
 from experiments.models import ModelRun
 from reviewing.models import ReviewTask
 from studio.services import collaboration as service
+from integrations import rate_limits
 from studio.services.adaptation import current_schema, compatibility, readiness, freeze_dataset
 from core.services.jobs import enqueue
 from core.services.youtube_context import clean_video_description
@@ -176,8 +177,9 @@ def detail_response(request,pair_id):
         # Start only while an undecided record is visible; reopening a confirmed record is not labor yet.
         if d.status in ('blind','draft','preliminary') and d.clock.get('state')!='active':
             clock_tick(d,'start','first_decision');d.save(update_fields=['clock'])
-    own = Annotation.objects.filter(comment=pair.comment, user=request.user).first()
-    reveal = bool(d and d.exposed_at and d.viewed_predictions == [pk for pk in (pair.local_prediction_id, pair.api_prediction_id) if pk]) and not in_blind(pair.run.project, request.user)
+    own = Annotation.objects.filter(comment=pair.comment, user=request.user).select_related('label').first()
+    blind = in_blind(pair.run.project, request.user)
+    reveal = bool(d and d.exposed_at and d.viewed_predictions == [pk for pk in (pair.local_prediction_id, pair.api_prediction_id) if pk]) and not blind
     src_meta = pair.comment.source.metadata or {}
     api_result = prediction_json(pair.api_prediction) if reveal else None
     if api_result:
@@ -202,6 +204,8 @@ def detail_response(request,pair_id):
         'published_at':pair.comment.published_at.isoformat() if pair.comment.published_at else None,
         'tokens':[{'text':m.group(),'start':m.start(),'end':m.end()} for m in re.finditer(r'\S+',pair.text)],
         'my_spans':own.spans if own else [],'annotation_count':pair.comment.annotations.filter(status='submitted').count(),
+        # The shared annotation may have been saved in a different run by this user.
+        'my_annotation': annotation_json(own) if not blind else None,
         'requires_preliminary':service.pair_disagrees(pair) and not d.preliminary_label and not d.exposed_at,
         'human_schema':schema.snapshot,
         'schema': pair.run.schema.snapshot, 'mine': decision_json(d), 'annotation_revision': own.revision if own else 0,
@@ -268,6 +272,8 @@ def retry(request, run_id):
         old = getattr(run, field)
         if not old: raise ValueError('Nhánh chưa được cấu hình; tạo lượt mới.')
         if old.status in ('queued', 'running'): raise ValueError('Chờ/dừng job cũ trước khi retry.')
+        if branch == 'api':
+            rate_limits.check_available(run.connection_config)
         if run.options.get('inference_mode')=='local_first' and branch=='api':
             if run.pairs.filter(branches__local__state__in=['pending','running']).exists():
                 raise ValueError('Hoàn tất nhánh Local trước khi thử lại LLM.')

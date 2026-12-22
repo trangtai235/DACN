@@ -1,6 +1,6 @@
-import {showContext} from '../../core/context-options.js?v=9e27dfbc565b';
-import {T,esc,icon} from '../../core/ui.js?v=9e27dfbc565b';
-import {commentCard} from '../annotation/comment-card.js?v=9e27dfbc565b';
+import {showContext} from '../../core/context-options.js?v=81478b99f937';
+import {T,esc,icon} from '../../core/ui.js?v=81478b99f937';
+import {commentCard} from '../annotation/comment-card.js?v=81478b99f937';
 
 const button=(text,action,extra='',style='')=>`<button type="button" class="btn ${style}" data-action="collaboration:${action}" ${extra}>${text}</button>`;
 const color=l=>/^#[0-9a-f]{6}$/i.test(l?.color||'')?l.color:'#6d85a4';
@@ -98,6 +98,30 @@ function nearbyQueue(items){
  ${button(T('Mở danh sách','Full queue'),'queueList','','sm')}</div>`;
 }
 
+function conflictPanel(c,draft,labels,locked){
+ if(!c.conflict)return '';
+ const {saved}=c.conflict;
+ const summary=(title,label,note,spans)=>`<div><span>${title}</span><strong>${esc(label)}</strong>
+  ${note?`<p>${esc(note)}</p>`:''}
+  ${spans?.length?`<small>${spans.length} ${T('cụm từ đã đánh dấu','labelled spans')}</small>`:''}</div>`;
+ const savedLabel=saved?.label?name(labels,saved.label):saved?.status==='skipped'?T('Đã bỏ qua','Skipped'):
+  c.annotation_revision?T('Đã có thay đổi','Changed'):T('Chưa gán nhãn','Unlabelled');
+ const other={skip:T('Bỏ qua','Skip'),escalate:T('Chuyển phân xử','Escalate'),needs_context:T('Cần thêm ngữ cảnh','Needs context'),undecidable:T('Không thể quyết định','Undecidable')};
+ const choice=other[draft.action]||name(labels,draft.selected_label)||T('Chưa chọn nhãn','No label selected');
+ return `<section role="alert" tabindex="-1" class="hitl-conflict" aria-labelledby="hitl-conflict-heading">
+  <strong id="hitl-conflict-heading">${T('Bình luận này đã được cập nhật ở lượt hoặc phiên khác.','This comment changed in another run or session.')}</strong>
+  <div class="hitl-conflict-choices">
+   ${summary(T('Bản đã lưu','Saved'),savedLabel,saved?.note,saved?.spans)}
+   ${summary(T('Bản nháp của bạn','Your draft'),choice,draft.note,draft.spans)}
+  </div>
+  <p>${T('Chọn bản để xem lại. Chỉ khi bạn bấm lưu hoặc chọn nhãn, hệ thống mới ghi thay đổi.','Choose a version to review. Changes are saved only when you save or select a label.')}</p>
+  <div class="hitl-conflict-actions">
+   ${button(T('Dùng bản đã lưu','Use saved version'),'useSaved',locked||(!saved&&c.annotation_revision)?'disabled':'','sm')}
+   ${button(T('Giữ bản nháp','Keep draft'),'keepDraft',locked?'disabled':'','primary sm')}
+  </div>
+ </section>`;
+}
+
 export function workspace(c,draft,labels,preferences,position={}){
  const waiting=waitingForLLM(c);
  const locked=preferences.locked||preferences.archived,active=labels.filter(l=>l.enabled);
@@ -110,7 +134,9 @@ export function workspace(c,draft,labels,preferences,position={}){
  <div class="panel-head"><div><h2>${T('Bình luận','Comment')} #${c.comment_id}</h2>${position.total?`<span class="hitl-position">${T('Mẫu','Sample')} ${position.index} / ${position.total}</span>`:''}</div><span class="count-pill ${c.mine.status==='confirmed'?'hitl-saved':''}">${esc(status)}</span></div>
  <div class="annotation-body">${locked?`<p class="info-banner">${T('Dự án đã khóa. Quản lý cần mở khóa trước khi lưu.','Project is locked. A manager must unlock it before saving.')}</p>`:''}
  <div class="review-evidence">${commentCard(c,{compact:true,translation:translationView(draft.translation),contextOpen})}</div>
- <form data-submit="collaboration:decision">${suggestion(c,labels,locked,position.can_manage)}<fieldset ${locked?'disabled':''} class="hitl-fields"><input type="hidden" name="label" value="${esc(draft.selected_label)}">
+ <form data-submit="collaboration:decision">${suggestion(c,labels,locked||!!c.conflict,position.can_manage)}
+ ${conflictPanel(c,draft,labels,locked)}
+ <fieldset ${locked||c.conflict?'disabled':''} class="hitl-fields"><input type="hidden" name="label" value="${esc(draft.selected_label)}">
  <div class="hitl-label-heading"><label>${c.state==='api_only'?T('Sửa hoặc xác nhận nhãn','Change or confirm label'):T('Chọn nhãn','Choose a label')}</label><span>${c.requires_preliminary?T('Lưu lựa chọn độc lập','Save independent choice'):T('Bấm để lưu & chuyển tiếp','Click to save & advance')}</span></div>
  ${waiting?`<p class="info-banner">${T('Chờ nhãn sơ bộ để kiểm tra.','Waiting for a preliminary label.')}</p>`:''}
  ${invalid?`<p class="info-banner" role="alert">${T('Nhãn trong bản nháp đã ngừng dùng. Chọn nhãn đang dùng hoặc sửa cụm từ trước khi lưu.','Draft uses a disabled label. Choose an active label or update spans before saving.')}</p>`:''}

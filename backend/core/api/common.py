@@ -6,6 +6,7 @@ from django.contrib.auth import authenticate,login,logout
 from django.contrib.auth.models import User
 from django.db import transaction,connection,IntegrityError
 from django.http import JsonResponse,HttpResponse,Http404
+from integrations.providers.base import RateLimitError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -37,6 +38,10 @@ def api(fn):
         if not request.user.is_authenticated:return JsonResponse({'error':'Vui lòng đăng nhập.'},status=401)
         try:return fn(request,*a,**kw)
         except PermissionError as e:return JsonResponse({'error':str(e)},status=403)
+        except RateLimitError as exc:
+            seconds = exc.retry_after if exc.retry_after is not None else 60
+            return JsonResponse({'error': f'LLM đang giới hạn yêu cầu. Thử lại sau {seconds} giây.',
+                                 'retry_in': seconds}, status=429, headers={'Retry-After': str(seconds)})
         except (ValueError,KeyError,TypeError) as e:return JsonResponse({'error':str(e)},status=400)
         except Http404:return JsonResponse({'error':'Không tìm thấy dữ liệu yêu cầu.'},status=404)
         except Exception:
