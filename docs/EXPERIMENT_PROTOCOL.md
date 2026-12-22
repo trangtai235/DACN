@@ -1,91 +1,79 @@
-# Protocol đánh giá đóng góp
+# Quy trình thực nghiệm và đối chiếu ngữ cảnh
 
-## Câu hỏi và giả thuyết
+Nhóm cần phân biệt ba câu hỏi. Thêm ngữ cảnh có làm LLM gán đúng hơn không? Người duyệt sửa được bao nhiêu dự đoán sai? Với cùng thời gian, ưu tiên câu bất đồng có hiệu quả hơn lấy ngẫu nhiên không? Mỗi câu hỏi cần một phép so sánh riêng.
 
-H1: phối hợp hai dự đoán có thể giảm công sức nhưng cần đo lỗi cả trong nhóm đồng thuận.
-H2: retrieval phản hồi duyệt và train theo đợt có thể thích ứng schema, không mặc định cải thiện.
-H3: ưu tiên bất đồng kèm thăm dò có thể hiệu quả hơn random ở cùng budget.
-Đây là giả thuyết, chưa phải kết quả.
+## 1. Chuẩn bị dữ liệu và nhãn tham chiếu
 
-## Chốt dữ liệu trước điều kiện có AI
+1. Dùng một tập thử nhỏ để thống nhất quy tắc gán nhãn, thông số và cách đo thời gian. Tách tập này khỏi tập đánh giá cuối.
+2. Chia dữ liệu theo nguồn hoặc video. Kiểm tra trùng sau khi chuẩn hóa Unicode NFC, chữ hoa thường và khoảng trắng. Nhóm cần đọc lại các câu gần giống nhau vì phép kiểm tra này có thể bỏ sót câu diễn đạt lại.
+3. Trước khi sử dụng mẫu, quản lý chốt phân vùng bằng `POST /api/studio/collaboration/partition` với `project`, `comment_ids` và `role` thuộc `support`, `pilot`, `test` hoặc `reference`.
+4. Hai người gán nhãn độc lập khi chưa xem gợi ý, người thứ ba phân xử các câu bất đồng. Ghi lại người thực hiện và căn cứ chọn nhãn. Nhập CSV có cột `id,label` qua `POST /api/references` **trước khi tạo cặp dự đoán**.
+5. Giữ riêng nguồn đánh giá. Loại mẫu đang tranh chấp, dự đoán chưa duyệt, mẫu trùng câu cần gán và dữ liệu test hoặc tham chiếu khỏi tập ví dụ. Kiểm tra lịch sử dùng ví dụ trước khi chia lại tập.
 
-1. Pilot riêng để chỉnh quy tắc nhãn, tỷ lệ thăm dò, tham số retrieval và quy trình đo thời gian.
-2. Tập support/train và validation tách nguồn/video; exact duplicate kiểm tra bằng Unicode NFC,
-   casefold và whitespace. Các biến thể gần nhau cần nhóm rà thêm bằng similarity/kiểm tra tay;
-   hệ thống hiện chưa bảo đảm loại mọi paraphrase.
-3. Tập đánh giá cuối giữ riêng theo nguồn/video. Hai người gán độc lập không xem AI;
-   người thứ ba phân xử và ghi nguồn gốc. Đây là tham chiếu nhóm, không tự gọi chuẩn chuyên gia.
-4. Quản lý chốt `DataPartition` bằng `POST /api/studio/collaboration/partition`
-   (`project`, `comment_ids`, `role`: support/pilot/test/reference) TRƯỚC sử dụng mẫu.
-   CSV tham chiếu `id,label` nhập qua `/api/references` trước chạy cặp dự đoán.
-   Không dùng thao tác quản trị DB để bỏ qua các guard này trong thực nghiệm.
-5. Không dùng nhãn test/reference, gợi ý AI chưa duyệt, mẫu đang tranh chấp hoặc trùng chính
-   mẫu làm ví dụ. Nguồn/video đã giữ riêng bị loại khỏi feedback eligibility.
-   Dataset mới bị từ chối nếu test dự kiến từng được đóng vào prompt retrieval.
+`Annotation` lưu lựa chọn của từng người, `GoldAnnotation` lưu nhãn phân xử và `ReferenceLabel` là nhãn dùng để chấm trong thực nghiệm. Ghi rõ loại nhãn sử dụng và mức độ độc lập của người gán.
 
-## Các điều kiện
+## 2. So sánh hai lượt LLM
 
-- Local-only: model/checksum/schema cố định.
-- API chỉ mô tả nhãn: tắt few-shot, cùng schema/text/context/model API.
-- API có retrieval: bật few-shot; lưu ID/revision/hash ví dụ và prompt version.
-- Phối hợp: con người quyết định; bất đồng có preliminary trước exposure. Đồng thuận vẫn cần xác nhận.
-- Local trước/sau một đợt train: dùng cùng validation để quản lý chọn ứng viên; test báo cáo theo
-  protocol đã chốt. Nếu nhìn test nhiều lần để điều chỉnh thì phải giữ một tập đánh giá cuối khác.
+Trước khi chạy, kiểm tra quyền sử dụng dữ liệu và hạn mức API. Cả hai lượt có thể phát sinh phí. Giữ nguyên danh sách ID bình luận, nội dung, thông tin nguồn, bộ nhãn, hướng dẫn, kết nối và phiên bản mô hình.
 
-Lượt hỗ trợ dùng `Annotation`; gold là `GoldAnnotation` có ưu tiên khi xuất nhãn thường.
-Lượt kiểm tra ngân sách là overlay nghiên cứu theo `ReviewRun`, không sửa gold hoặc first_label cũ.
-Chọn rõ run khi xuất/chấm; không trộn nhiều nguồn nhãn cuối mà không ghi provenance.
+1. Vào **Gán nhãn sơ bộ**, giữ **Chuyển cho người duyệt (HITL)** hoặc chọn **Tạo lượt** từ **Duyệt nhãn (HITL)**. Chọn **Chỉ LLM** và tắt ví dụ đã duyệt (`few_shot`) ở cả hai lượt.
+2. Chọn một hàng trong bảng dưới đây. Tạo lượt A, ghi ID rồi tạo lượt B trên cùng tập câu. Kiểm tra bộ lọc nếu đã duyệt một số câu ở A.
+3. Trong từng lượt, mở cùng một bình luận và xem **Ngữ cảnh LLM đã nhận**. Ghi lại ID lượt, ID dự đoán và các trường có giá trị. Ứng dụng lưu bản chụp dữ liệu đã chuẩn bị cho yêu cầu. Bản chụp này không cho biết nhà cung cấp đã xử lý từng trường ra sao.
+4. Mở **Hiệu quả ngữ cảnh**, chọn đúng thứ tự **Lượt A**, **Lượt B**, bấm **Xem kết quả** rồi **Tải JSON**. Kiểm tra quyền xuất và tình trạng chấm mù trước khi chia sẻ tệp. Tệp có thể chứa đoạn trích bình luận.
 
-## Policy và thời gian
+| Câu hỏi | Lượt A | Lượt B |
+|---|---|---|
+| Thêm ngữ cảnh YouTube có tác dụng gì? | Tắt **Thêm ngữ cảnh YouTube**. | Bật, chọn **Tiêu đề + Mô tả + Bình luận cha**. |
+| Riêng bình luận cha có tác dụng gì? | Chọn **Tiêu đề + Mô tả**. | Giữ hai trường đó và thêm **Bình luận cha**. Ưu tiên tập câu trả lời. |
 
-`grouping_strategy=legacy_ai_human` giữ A/B/C/D cũ. `local_api` chỉ phân nhóm agreement/disagreement
-trên cặp hợp lệ và schema nhiều lớp. P0 random; P1 disagreement-first; P2 bốn lượt ưu tiên bất đồng,
-một lượt thăm dò đồng thuận (fallback khi nhóm rỗng); P3 prior và điểm thay đổi nhãn/giây quan sát,
-cập nhật theo batch năm. Điểm này KHÔNG là xác suất sửa đúng; policy không đọc ReferenceLabel.
+Ba trường lần lượt là `video_title`, `video_description` và `parent_comment`. Tên kênh có thể đi kèm thông tin video. Hệ thống bỏ qua trường thiếu. Để đo riêng tác động của bình luận cha, kiểm tra cả số câu thực sự có nội dung cha ở B.
 
-Mỗi run cố định quần thể, text/context/hash/schema, nhãn đầu, hai Prediction và revision quyết định.
-Một việc tại một thời điểm giúp kiểm ngân sách. Không cấp việc mới sau hết budget;
-việc đã nhận vẫn nộp/phân xử được, ghi phần vượt. Pause run không tự hoàn thành task.
+### Khi nguồn YouTube cũ thiếu mô tả
 
-UI gửi heartbeat 10 giây, server cộng tối đa 20 giây giữa hai mốc hoạt động;
-thời gian dư hoặc pause tính chờ/nghỉ. Tab ẩn gửi pause; mất mạng/đóng tab
-không thể phân biệt hoàn hảo với người vẫn làm offline: tối đa 20 giây đầu được tính hoạt động,
-phần còn lại tính chờ khi có mốc tiếp theo. Sau trở lại cần bấm Tiếp tục.
-Phân xử có đồng hồ riêng. Không gọi số đo này là lao động chuẩn hóa; run cũ vẫn dùng wall-clock cũ.
-Trang quyết định lượt đầu cũng có heartbeat/pause/resume theo cùng cap, lưu thời gian
-vào PairDecision/Annotation.seconds. Báo cáo tách first_decision_active/idle khỏi
-ngân sách review/adjudication. Đây là thời gian của phiên quyết định đầu được ghi nhận,
-không tự suy ra thời gian cho công việc đã làm ngoài app hoặc các lần sửa lịch sử khác.
+Chỉ bổ sung dữ liệu **trước cả hai lượt**. Ví dụ dưới đây dành cho bản Windows. Thay `123` và `456` bằng ID dự án và nguồn. Lệnh dùng khóa YouTube của chủ dự án hoặc khóa trên máy chủ, tiêu hao hạn mức và cập nhật thông tin nguồn nếu chưa có trường `description`. Các dự đoán đã lưu giữ nguyên bản chụp cũ.
 
-Người kiểm tra khác người lượt đầu và chưa có Annotation/AIExposure trên mẫu.
-Người phân xử khác hai người gán. Bộ nhớ, ảnh chụp, công cụ ngoài app và quyền admin DB
-không được lớp ẩn API kiểm soát; ba thành viên kiêm nhiệm phải công bố hạn chế đó.
+```powershell
+$env:ANNOTAFLOW_ENV_FILE = Join-Path (Get-Location) '.env.local'
+.\.venv\Scripts\python.exe backend/manage.py refresh_youtube_metadata --project 123 --source 456
+```
 
-## Chỉ số và xuất báo cáo
+## 3. Đọc kết quả đối chiếu
 
-`GET /api/studio/collaboration/report?project=P&runs=R1,R2&bootstrap=1`
-trả schema/checksum/Prediction/decision revision, cùng ID/hash, metrics từng điều kiện,
-strict paired metrics trên cùng tập thành công, coverage/lỗi, token/latency/chi phí ước tính.
-Không có tham chiếu thì metrics=null. Chi phí response thất bại chưa có usage không được coi là 0 đồng thực trả.
+Có thể lấy báo cáo qua `GET /api/studio/collaboration/report?project=P&runs=A,B&bootstrap=1`. Thay P, A và B bằng ID thực tế. Kiểm tra `schema_sha256` và chọn phần tử trong `pairwise_api_comparison` có đúng `run_id_a` và `run_id_b`.
 
-`GET /api/studio/budget/runs/R/report?download=1` chấm toàn bộ quần thể có tham chiếu:
-mẫu chưa kiểm tra/chưa hoàn thành giữ nhãn đầu. Báo macro-F1, từng lớp, confusion matrix,
-fixed, harmed, `net_fixes=fixed-harmed`, tỷ lệ hai model cùng sai trong nhóm đồng thuận,
-pending, active/idle/adjudication/overrun. Reference coverage phải được nêu cùng kết quả.
+| Nội dung cần báo cáo | Trường cần đọc |
+|---|---|
+| Hai lượt khác nhau ở đâu? | Kiểm tra `context_config_a` và `context_config_b` gồm `use_context`, `context_fields`, `few_shot` và `prompt_version`. Đối chiếu `same_api_config` và `model_versions_a`, `model_versions_b`. |
+| Có bao nhiêu dự đoán hợp lệ? | Với từng `run_id` trong `conditions`, chọn `branch="api"` và ghi `population`, `valid`, `coverage`. Nêu riêng số lỗi và câu thiếu dự đoán. |
+| Bao nhiêu câu đổi nhãn? | `common_valid_n` đếm các cặp API hợp lệ trùng cả `comment_id` và `text_hash`. `changed_count` đếm số lần đổi nhãn. `sample_changes` liệt kê tối đa 20 ví dụ. |
+| Kết quả tốt hơn hay kém đi? | Ghi `scored_n`, số câu A sai B đúng (`fixed`), A đúng B sai (`harmed`) và chênh lệch `net_gain`. Xem `api_paired_scores` để lấy Macro-F1 của A, B và hiệu B trừ A. |
+| So nhiều điều kiện trên cùng mẫu | Dùng `strict_paired_metrics.macro_f1` và `strict_paired_n` trong từng hàng `conditions`. Kiểm tra danh sách `strict_paired_ids`. Tập này có thể nhỏ hơn tập giao của hai nhánh API. |
+| Chi phí và thời gian | `input_tokens_a`, `input_tokens_b` và `input_token_delta_pct` tính trên tập giao hợp lệ. `conditions[].avg_latency_ms` tính trên các dự đoán thành công riêng của từng lượt. |
 
-`&replay=1&seeds=7,42,103` chạy lại P0–P3 chỉ khi mọi mẫu trong quần thể đã có kết quả
-con người thực được quan sát. Thứ tự tái lập với seed và snapshot không đổi. Replay dùng nhãn/cost
-lịch sử đã quan sát; không mô phỏng quyết định người rồi coi là nghiên cứu mới. Thay budget ở
-service `reviewing.paired.replay` để xuất nhiều điểm chất lượng/ngân sách.
+Với lời nhắc ngữ cảnh phiên bản `project-sentence-context-v2`, cần đối chiếu cả cấu hình và bản chụp từng câu. Với lượt cũ, `null` có thể biểu thị thiếu thông tin, còn `context_fields: []` là danh sách rỗng đã lưu.
 
-Bootstrap trong báo cáo model dùng resampling cụm nguồn/video, 200 lần, seed 42;
-chỉ xuất khoảng khi ít nhất 5 cụm và 20 mẫu tham chiếu. Đây là điều kiện vận hành tối thiểu,
-không bảo đảm mẫu đại diện hay độ chính xác thống kê. Thiếu dữ liệu ghi unavailable.
-Không so confidence local với API như cùng thang xác suất; không dùng span F1/char F1 làm accuracy câu.
+Trong `candidate_parent_comment`, lượt B được chia thành bốn nhóm. `sent` có nội dung cha, `requested_missing` đã chọn trường nhưng thiếu dữ liệu, `not_requested` không chọn trường và `unknown` thiếu thông tin để xác định. Có thể kiểm tra cách phân nhóm trong [mã tạo báo cáo](../backend/studio/services/experiment_reports.py) và [bài kiểm thử ngữ cảnh](../backend/tests/test_youtube_context.py).
 
-## Nhóm phải tự thu
+**Nếu chưa có nhãn tham chiếu**, ghi số câu hợp lệ, số câu đổi nhãn, token và thời gian. Ghi “chưa đo” cho các chỉ số cần biết đúng sai. Nếu chỉ có một phần được chấm, luôn nêu số mẫu bên cạnh điểm. Yêu cầu bị lỗi và thiếu thông tin sử dụng vẫn có thể phát sinh phí.
 
-Lập bảng phân công/đối trọng thứ tự và độ khó; hạn chế cùng người làm lại cùng mẫu.
-Thu quyết định độc lập, lý do, exposure, pause/heartbeat, phân xử, API usage/lỗi,
-thông tin nguồn/quyền sử dụng và log model/dataset. Nhiều seed không thay thế nhiều người quan sát.
-Không xuất số liệu minh họa, fixture hoặc điểm checkpoint thành kết quả thực nghiệm mới.
+Khi bật bootstrap, báo cáo lấy mẫu lại theo cụm video hoặc nguồn, dùng seed 42. Mỗi điều kiện dùng 200 lần lấy mẫu, [chênh lệch Macro-F1 của hai lượt](../backend/studio/services/paired_scores.py) dùng 1.000 lần. Cần ít nhất 5 cụm và 20 mẫu có tham chiếu để tính khoảng 95%. Các ngưỡng này chưa bảo đảm tập mẫu đại diện.
+
+## 4. Đánh giá mô hình và người duyệt
+
+- **Local và LLM.** Giữ cố định phiên bản, trọng số và bộ nhãn. Với chế độ Local trước, LLM chỉ xử lý một phần câu được chọn theo ngưỡng. Muốn so trực tiếp, cho hai mô hình chạy trên cùng tập câu. Tách điểm [F1 theo đoạn của ViHOS](HUONG_DAN_TICH_HOP_DATASET_VA_MINH_CHUNG_TRAIN.md) khỏi Macro-F1 theo câu.
+- **Ví dụ đã duyệt.** So hai lượt bật và tắt ví dụ với cùng ngữ cảnh, lưu ID, phiên bản và mã băm của ví dụ. Khi huấn luyện theo đợt, dùng tập validation để chọn mô hình, giữ bản cũ để khôi phục. Nếu đã điều chỉnh theo kết quả test, cần một tập đánh giá cuối khác.
+- **Người duyệt.** Ghi lựa chọn độc lập trước khi mở gợi ý, thời điểm xem, quyết định cuối và lý do thay đổi. Kiểm tra cả nhóm hai mô hình đồng thuận. `review_impact` lấy quyết định xác nhận đầu tiên phù hợp trên mỗi câu, với điều kiện người duyệt đã xem đúng dự đoán API khi lưu. Việc mở gợi ý sau khi lưu không làm thay đổi quyết định trước đó.
+
+## 5. Kiểm tra theo ngân sách thời gian
+
+`ReviewRun` giữ cố định tập câu, nhãn ban đầu, hai dự đoán, bộ nhãn và phiên bản quyết định. Kết quả kiểm tra được lưu riêng. Người kiểm tra phải khác người gán đầu và chưa gán hay xem gợi ý trên mẫu đó. Người phân xử khác cả hai người. Ghi rõ trường hợp thành viên kiêm nhiệm và những lần xem thông tin ngoài ứng dụng.
+
+Với `local_api`, P0 chọn ngẫu nhiên, P1 ưu tiên bất đồng, P2 ưu tiên bốn câu bất đồng rồi thăm dò một câu đồng thuận nếu còn mẫu. P3 dùng thông tin ban đầu và số lần đổi nhãn trên giây, cập nhật sau mỗi năm mẫu. Các cách chọn này không đọc nhãn tham chiếu. Các nhóm A/B/C/D của `legacy_ai_human` có ý nghĩa riêng trong lịch sử.
+
+Ứng dụng gửi tín hiệu hoạt động mỗi 10 giây. Máy chủ tính tối đa 20 giây hoạt động giữa hai mốc. Tab ẩn sẽ tạm dừng, khi quay lại cần bấm **Tiếp tục**. Mất mạng có thể làm sai lệch thời gian. Ghi riêng thời gian quyết định ban đầu, kiểm tra, chờ, phân xử và vượt ngân sách. Hết giờ, hệ thống dừng cấp việc mới và vẫn nhận kết quả của việc đã giao.
+
+Dùng `GET /api/studio/budget/runs/R/report?download=1` để chấm toàn bộ mẫu có tham chiếu. Câu chưa hoàn thành giữ nhãn đầu. Báo cáo độ phủ tham chiếu, Macro-F1, kết quả từng lớp, ma trận nhầm lẫn, số câu sửa đúng, số câu làm sai, số còn chờ và tỷ lệ hai mô hình cùng sai trong nhóm đồng thuận.
+
+Chỉ thêm `&replay=1&seeds=7,42,103` khi đã quan sát kết quả thực của con người trên toàn bộ tập câu. Chạy lại với các seed khác nhau vẫn sử dụng cùng lịch sử. Lưu bảng phân công, thứ tự thực hiện, độ khó, nhật ký và cấu hình cùng báo cáo để nhóm có thể kiểm tra lại.
+
+Tài liệu tham khảo trong hồ sơ đồ án gồm [AnnotaHub](https://github.com/vdhong/AnnotaHub) và [bài báo trên SoftwareX](https://doi.org/10.1016/j.softx.2026.103072).

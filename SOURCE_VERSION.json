@@ -1,7 +1,11 @@
 {
   "version": "Studio 3",
-  "commit": "f22a7d331fac5b8fbf070c20d8c03949f5c3d547",
-  "backend_database": "PostgreSQL 15",
+  "commit": "3bb68e473b025519924a17ca5d5c0c42800a0943",
+  "commit_scope": "Application source used for the Windows verification on 2026-12-22",
+  "backend_database": "PostgreSQL",
+  "tested_native_database": "PostgreSQL 18.6",
+  "docker_database": "PostgreSQL 15",
+  "ci_postgresql_versions": [15, 16, 17, 18],
   "online_mode": "static synthetic demo",
   "native_start": "RUN_NATIVE_WINDOWS.bat"
 }

@@ -1,120 +1,45 @@
-# Cấu trúc dự án
+# Kiến trúc AnnotaFlow
 
-## Quản lý nhãn và bản nháp workspace
+## Từ trình duyệt đến cơ sở dữ liệu
 
-`#label-management` là route/module riêng, đọc/ghi cùng `/api/studio/labels` với workspace.
-GET trả quyền/catalog/usage/revision/compatibility; POST khóa ProjectSettings rồi kiểm manager,
-project ID, revision và lịch sử trước cập nhật/xóa. ProjectLabel có revision tăng khi sửa;
-ID/key/project giữ ổn định. Snapshot schema giữ nghĩa cũ; metadata màu/thứ tự vẫn cập nhật cho UI.
+Khi mở ứng dụng trên Windows, `RUN_NATIVE_WINDOWS.bat` khởi động Django và mở trình duyệt. Giao diện lấy dữ liệu ban đầu qua `GET /api/bootstrap?compact=1` rồi tải thêm khi người dùng mở từng màn hình. Django kiểm tra phiên đăng nhập, quyền trong dự án và dữ liệu gửi lên trước khi ghi vào PostgreSQL.
 
-`core/workspace-drafts.js` lưu session draft theo user/project. Router gọi beforeLeave và
-afterRender để lưu/khôi phục đúng bình luận. Nhãn bị ngừng dùng giữ trong bản nháp và lịch sử,
-nhưng không cho chọn mới hoặc nộp như nhãn đang dùng. Bản nháp không thay thế API/server revision.
-Run dự đoán giữ schema cũ; con người có thể dùng catalog hiện hành, lịch sử quyết định chụp
-schema từng revision. Model không được tự diễn giải lại đầu ra khi quản lý thêm nhãn.
+| Thành phần | Trách nhiệm |
+|---|---|
+| `frontend/src/app.js`, `core/navigation.js` và `features/` trong `frontend/src/` | Điều hướng, hiển thị dữ liệu và xử lý thao tác trên từng màn hình. |
+| `backend/core/` | Quản lý dự án, nguồn, bình luận, công việc chạy nền và nhật ký. |
+| `backend/studio/api/` và `backend/studio/services/` | Xử lý bộ nhãn, gợi ý, quyết định của người duyệt, báo cáo và xuất tệp. |
+| `backend/integrations/` | Quản lý kết nối theo dự án, mã hóa khóa và gọi nhà cung cấp LLM. |
+| `backend/experiments/` và `backend/reviewing/` | Huấn luyện, đánh giá, lấy mẫu theo ngân sách và phân xử. |
 
-## Luồng M1–M3 bổ sung 14/11/2026
+Sửa giao diện ở `frontend/` rồi dùng `scripts/build_frontend.py` để tạo `dist/`. Khi mở riêng bản tĩnh, trình duyệt dùng dữ liệu minh họa. Muốn thử đăng nhập, lưu nhãn và chạy mô hình trên dữ liệu thật, cần kết nối với Django.
 
-`AutoLabelRun.schema/options/request_key` mở rộng run đã có; run lịch sử giữ schema=null.
-`PredictionPair` ghép hai FK Prediction chính xác, cùng Comment, text/context/hash và schema bất biến.
-Hai job `paired_predict` đi qua dispatcher threads/Celery cũ; không ghi đè `Comment.ai_label`.
-Mỗi nhánh có pending/running/complete/error/missing/incompatible, timestamp/attempts và lỗi rõ.
-State tổng: pending, agreement, disagreement, partial_error, incompatible, stale; quyết định
-con người hiển thị riêng status/revision. Chỉ nhãn câu đơn lựa chọn được so sánh; spans của local
-vẫn giữ Unicode offsets, nguồn riêng. API trong luồng mới chỉ được yêu cầu nhãn câu.
+## Một bình luận đi qua hệ thống như thế nào?
 
-`PairDecision` lưu preliminary, exposure timestamp và chính xác Prediction ID đã xem,
-schema, revision, lịch sử và clock cho lần quyết định lượt đầu. Khi xác nhận dùng lại `Annotation` và `AnnotationEvent`;
-không tự tạo gold. Gold do người có quyền phân xử, có lý do và revision chống ghi đè.
-Nhãn xuất thường ưu tiên GoldAnnotation rồi annotation người theo cơ chế cũ; report nghiên cứu
-có run sử dụng snapshot nhãn đầu và final của task complete, không thay gold/first_label toàn cục.
-Không gán lại first_label/origin_group cũ để làm thay đổi nghĩa A/B/C/D.
+1. Khi nhập dữ liệu, `Comment` lưu nội dung gốc, nguồn, ngữ cảnh và thông tin liên quan. Người dùng có thể vào **Gán thủ công** ngay từ bước này.
+2. Với lượt có người duyệt, `AutoLabelRun` giữ cấu hình và phiên bản bộ nhãn (`LabelSchema`). Mỗi `PredictionPair` giữ nội dung tại thời điểm tạo lượt, trạng thái từng nhánh và liên kết đến đúng bản ghi `Prediction` của Local và LLM.
+3. Khi cả hai nhánh có nhãn câu hợp lệ, hệ thống so sánh hai nhãn. Nếu một nhánh lỗi, thiếu cấu hình hoặc bị bỏ qua theo ngưỡng Local, người duyệt vẫn có thể xem kết quả còn lại. Các vị trí từ do Local đánh dấu được lưu riêng.
+4. `PairDecision` ghi nhận lựa chọn ban đầu, gợi ý đã xem, thời gian và lịch sử quyết định theo người và cặp dự đoán. Khi xác nhận, hệ thống cập nhật `Annotation` của người đó trên bình luận và ghi `AnnotationEvent`.
+5. Nếu có tranh chấp, người có quyền phân xử ghi lý do và chốt `GoldAnnotation`. Khi xuất nhãn thông thường, hệ thống ưu tiên nhãn đã phân xử. Dự đoán máy được xuất riêng.
 
-`LabelSchema` là snapshot bất biến gồm định nghĩa nhãn (kể cả disabled), loại trừ và guidelines.
-Snapshot thay đổi khi sửa schema; màu/thứ tự giao diện không đổi nghĩa nhãn.
-`FeedbackApproval` là opt-in do quản lý duyệt, không lấy AI tự gán làm gold.
-`DataPartition` và ReferenceLabel bảo vệ tập giữ riêng; eligibility kiểm annotation revision,
-tranh chấp, canonical duplicates, nguồn/video và schema. Retrieval TF-IDF/cosine tái lập,
-đóng ví dụ vào từng nhánh ngay khi tạo run. Adapter thật nhận prompt_context qua registry cũ.
+Lượt gán sơ bộ chạy độc lập lưu kết quả trong `AutoLabelResult`. Khi đọc dữ liệu cũ, cần kiểm tra cả loại lượt và bộ nhãn vì một số lượt trước đây có `schema=null`.
 
-`FeedbackDataset` chụp ID/approval/text/label/source/split/seed/checksum. Thành phần liên thông
-theo nguồn/video và text trùng ngăn giao nhau. `feedback_train` tái sử dụng experiments.training;
-validation chọn siêu tham số và chấm incumbent trên cùng mẫu. Test chỉ báo cáo.
-Ứng viên ModelRun có schema hash, dataset hash và artifact; quản lý kích hoạt/rollback qua API có audit.
-Hash artifact lớn một lần mỗi branch; giữa các mẫu kiểm signature file để tránh đọc lại hàng GB mỗi click.
+## Vì sao cùng một câu có thể có hai phiên bản nhãn?
 
-`ReviewRun.grouping_strategy=legacy_ai_human` đọc lịch sử như trước. `local_api` dùng snapshot
-nhiều lớp và service `reviewing/paired.py`, tái sử dụng ReviewTask/P0–P3.
-Đồng hồ phase review/adjudication heartbeat cap 20s, pause/resume, idle và overrun;
-claim tuần tự, không cấp mới khi hết budget. Replay cần lịch sử quan sát đầy đủ.
-Thời gian quyết định lượt đầu được lưu vào Annotation.seconds và snapshot nghiên cứu,
-tách khỏi ngân sách kiểm tra bổ sung; quyết định scripted có thời gian 0 và cờ demo.
-Tham chiếu chỉ được đọc trong report, không được dùng làm feature hoặc score chọn mẫu.
+Hai lượt hỗ trợ có thể chứa cùng một bình luận. Mỗi lượt có quyết định riêng, còn nhãn của một người trên bình luận đó được dùng chung. Vì vậy khi lưu, máy chủ khóa và kiểm tra phiên bản của cả nhãn lẫn quyết định. Nếu một phiên khác vừa sửa, ứng dụng giữ bản nháp để người dùng đối chiếu và tự chọn nội dung cần lưu.
 
-API mới ở `/api/studio/collaboration*` và `/api/studio/budget*`; UI chính `#human-review`
-(alias `#collaboration`) / `#manual-annotation` / `#budget`.
-Router gán thủ công dùng lại module features/annotation với namespace sự kiện manual-annotation;
-module features/automatic giữ namespace annotation. Chạy máy bật HITL chuyển sang đúng run ở hàng đợi.
-Giám sát quyết định người có kiểm quyền và audit exposure; những người đã xem không được cấp
-mẫu đó ở lượt nghiên cứu độc lập. Export human/gold tách khỏi export dự đoán tự động.
-Source UI vẫn dưới frontend/src, dist chỉ là output. Xem [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)
-và [EXPERIMENT_PROTOCOL.md](EXPERIMENT_PROTOCOL.md) về giới hạn đo lường.
+Bản nháp nằm trong `sessionStorage` của tab, gắn với người dùng và phạm vi làm việc. Xem [cách giải quyết xung đột](HUMAN_IN_THE_LOOP_VI.md). Khi quản lý thay đổi bộ nhãn, dự đoán cũ vẫn giữ định nghĩa lúc chạy. Nhãn đã ngừng sử dụng vẫn có thể xuất hiện trong lịch sử.
 
-```text
-AnnotaFlow/
-  frontend/
-    index.html
-    src/
-      app.js                    router, shell, event delegation
-      core/                     state, API client, UI helpers, backend inference integration
-      features/
-        auth/ projects/ overview/ datasets/ annotation/ research/
-        models/ evaluation/ quality/ versions/ exports/
-        members/ project-settings/ account/
-      styles/                   base, theme, auth, studio
-    public/                     synthetic demo + Transformer model reports
-  backend/
-    config/                     Django settings, URLs, WSGI
-    core/
-      api/                      accounts, projects, ingestion, inference, research, evaluation
-      jobs/                     runner, checkpoint, predict, training, benchmark, CSV, YouTube
-      services/                 dispatch and local model loading
-      management/commands/      setup/demo/recovery/dataset download
-      models.py                 projects, members, sources, comments, jobs, audit
-      migrations/
-    studio/
-      api/                      one module per application feature
-      models/                   projects, annotations, accounts, versions
-      services/                 schemas/guards, quality metrics, 16 exports
-      migrations/
-    integrations/
-      providers/                base, Gemini, Ollama, OpenAI-compatible
-      registry.py               uniform adapter interface, safe config snapshots
-      secrets.py                Fernet key encryption
-      models.py                 project provider connections
-    experiments/
-      algorithms/registry.py    allowed algorithms and validation grids
-      training.py               split cleaning, fit, metrics, artifacts
-      models.py                 model runs, benchmarks, references
-    reviewing/                  time-budget sampling, blind review, adjudication
-    artifacts/                  3 trained model versions, reports, predictions
-    tests/                      business/security/export/job tests
-    private_data/               runtime-only uploads/models/exports/emails (ignored)
-  requirements/                 shared pinned packages + Windows variant
-  scripts/                      env setup, native startup, build, model checks
-  docs/                         architecture, extension, feature matrix, verification
-  dist/                         generated deployable frontend; do not edit
-  .github/workflows/            PostgreSQL 15 CI configuration
-  RUN_NATIVE_WINDOWS.bat        native development entry point
-  START_WINDOWS.bat             optional Docker entry point
-```
+## Kiểm tra ngữ cảnh và phản hồi
 
-`frontend` gọi `/api/*` qua cookie/session/CSRF. Backend chịu trách nhiệm kiểm tra quyền, nhãn, offsets, revision và transaction; không tin role hoặc dữ liệu từ trình duyệt. Browser demo dùng dữ liệu tổng hợp lưu localStorage, không xác thực tài khoản thật.
+- `PredictionPair.text_hash` được tính từ `text_hash(c.text, c.context)` cho cả lượt bật và tắt ngữ cảnh. Khi đối chiếu, dùng thêm ID bình luận. Mã băm này không cho biết LLM đã nhận trường nào.
+- `branches.api.context_snapshot` lưu các trường đã chuẩn bị cho nhánh API. Với dự đoán đã ghi, xem `Prediction.config_snapshot` để kiểm tra phiên bản lời nhắc và ngữ cảnh. Xem [quy trình so sánh hai lượt](EXPERIMENT_PROTOCOL.md).
+- Quản lý chọn phản hồi qua `FeedbackApproval`. Hệ thống kiểm tra phiên bản nhãn, tranh chấp, nguồn dữ liệu, nội dung trùng và tập giữ riêng (`DataPartition`, `ReferenceLabel`) trước khi chọn ví dụ. Danh sách ví dụ được lưu cùng lượt.
+- `FeedbackDataset` ghi lại mẫu, cách chia tập, seed và mã kiểm tra. Mô hình ứng viên được so với bản đang dùng trên cùng tập validation. Quản lý quyết định có đổi phiên bản hay không.
+- `ReviewRun` lưu riêng nhãn đầu và kết quả kiểm tra theo ngân sách. `reviewing/paired.py` xử lý nhóm Local–LLM. Khi đọc lượt cũ, giữ nguyên ý nghĩa của `legacy_ai_human`.
 
-Một `Comment` giữ text gốc, source/context/metadata; `Annotation` là lớp riêng theo user; `GoldAnnotation` là quyết định phân xử; `Prediction` giữ lịch sử model/API. Lượt đầu nghiên cứu được đóng băng riêng, không ghi đè khi gán lại AI hoặc sửa annotation chung.
+## Vận hành và lưu trữ
 
-Job dispatch: native `threads` (2 worker) hoặc Docker `celery`+Redis. Checkpoint sau response/row, cancellation ở safe boundary; retry pin cấu hình model/API và schema để tránh trộn kết quả. YouTube lưu cursor trang gốc và trang/reply index. Restart native đánh dấu job bị ngắt để quản lý tiếp tục.
+Bản Windows chạy công việc nền bằng luồng xử lý trong ứng dụng. Bản Docker có thể dùng Celery và Redis. Công việc dài lưu tiến độ theo từng phần. Khi tiếp tục, cần kiểm tra phiên bản mô hình, kết nối và bộ nhãn. Một yêu cầu đã đến nhà cung cấp có thể phát sinh phí dù ứng dụng chưa kịp lưu phản hồi.
 
-Thay đổi model/nhãn giữa các lượt cần xem lại tính tương thích. TF-IDF không tự chuyển nhãn nhị phân thành nhãn nhiều lớp; backend kiểm tra schema. Không load pickle do người dùng upload.
-
-Phiên bản dữ liệu là snapshot lớp nhãn, không phải bản backup PostgreSQL. DB backup riêng bằng pg_dump khi vận hành thật.
+Sao lưu PostgreSQL bằng `pg_dump` và cất riêng các tệp cần thiết trong `backend/private_data/`, trọng số và khóa cấu hình. Phiên bản dữ liệu trong giao diện chỉ lưu trạng thái lớp nhãn. Giữ `DJANGO_SECRET_KEY` ổn định để đọc các khóa đã mã hóa. Xem [hướng dẫn cài đặt](../QUICKSTART_VI.md) và [cách bổ sung chức năng](EXTENDING.md).

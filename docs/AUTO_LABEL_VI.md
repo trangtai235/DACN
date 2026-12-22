@@ -1,48 +1,41 @@
-# Gán nhãn tự động trên nhánh huong-moi
+# Gán nhãn sơ bộ
 
-## Sử dụng
+Từ **Dữ liệu**, kiểm tra đúng video hoặc tệp đã nhập. Vào **Gán nhãn sơ bộ** và chọn **Bắt đầu gán nhãn**. Nếu đang ở **Duyệt nhãn (HITL)**, có thể bấm **Tạo lượt** ngay tại đó.
 
-1. Nhập bình luận ở **Dữ liệu** từ YouTube, CSV hoặc văn bản.
-2. Chọn ML Local ở **Model & API**. Bộ nhãn dự án phải khớp đúng bộ nhãn model;
-   PhoBERT/XLM-R hiện dùng `NON_TOXIC` và `TOXIC`.
-3. Nếu cần LLM, lưu API key vào kết nối đang bật. Hệ thống ưu tiên kết nối đang
-   chọn; nếu kết nối đó chưa có key thì dùng kết nối có key đầu tiên trong dự án.
-   Không có key thì chỉ ML Local chạy.
-4. Mở **Gán nhãn tự động → Bắt đầu gán nhãn**, chọn model và phạm vi nguồn.
-   Nếu có kết nối API, thao tác này gửi bình luận đến API thật và dùng hạn mức tài khoản.
-5. Theo dõi hai luồng, biểu đồ, thời gian và kết quả ngay trên trang này.
-   Bật **Chỉ xem nhãn khác nhau** để xem những bình luận có đủ hai kết quả và khác nhãn câu.
-6. Tải CSV tại trang kết quả hoặc **Xuất dữ liệu**. File có nhãn của từng luồng và thời gian từng mẫu.
+## Tạo lượt có người duyệt
 
-## Cách lưu và so sánh
+1. **Dữ liệu** — Chọn nguồn và giữ tùy chọn **Chuyển cho người duyệt (HITL)** nếu xuất phát từ trang gán sơ bộ. Có thể lọc các câu chưa có nhãn người hoặc nhãn đã chốt và giới hạn tối đa 2.000 câu mỗi lượt. Nên thử trước vài câu khi dùng kết nối mới.
+2. **Mô hình** — Chọn chế độ trong bảng bên dưới. Kiểm tra mô hình Local và kết nối LLM của đúng dự án. Bộ ViHOS dùng hai nhãn `TOXIC` và `NON_TOXIC`.
+3. **Ngữ cảnh** — Nếu dùng LLM, chọn trường gửi kèm và xem trước câu đầu tiên. Có thể thêm tối đa bốn ví dụ đã duyệt. Khi [đo tác động của ngữ cảnh](EXPERIMENT_PROTOCOL.md), tắt ví dụ ở cả hai lượt.
+4. **Xác nhận** — Đọc lại nguồn, số câu và nhà cung cấp rồi chọn **Bắt đầu**. Khi gọi API thật, nhà cung cấp nhận nội dung đã chọn và có thể tính phí.
 
-Mỗi lượt chốt danh sách ID, văn bản, nguồn và bộ nhãn lúc bắt đầu. Bình luận thêm
-sau đó thuộc lượt mới. Hai tác vụ ML/LLM chạy qua hai worker riêng; trên Windows,
-`JOB_RUNNER=threads` có hai luồng. Lỗi của một nhánh không hủy nhánh còn lại.
+| Chế độ | Cách xử lý |
+|---|---|
+| Chỉ Local | Chạy trên máy. Phù hợp khi cần giữ bình luận trong hệ thống. |
+| Chỉ LLM | Gửi từng bình luận trong phạm vi đã chọn tới kết nối API. |
+| Song song · Local + LLM | Cả hai mô hình xử lý cùng tập câu. Có thể ưu tiên duyệt các trường hợp bất đồng. |
+| Local trước · LLM khi cần | Chỉ gọi LLM khi điểm Local dưới ngưỡng, thiếu điểm hoặc Local gặp lỗi. |
+| Gán thủ công | Mở màn hình tự gán nhãn cho nguồn đã chọn. |
 
-Biểu đồ tròn dùng số kết quả đã hoàn thành của từng nhánh làm mẫu số; danh mục
-nhãn luôn giống nhau, kể cả nhãn có số lượng bằng 0. Mức bất đồng chỉ tính trên
-các bình luận đã có đủ kết quả ML và LLM. Khác nhãn không tự xác định bên nào đúng.
+Các chế độ khả dụng phụ thuộc vào cấu hình dự án. Khi Local đạt ngưỡng và hệ thống bỏ qua LLM, câu đó chỉ có một dự đoán. Chỉ tính đồng thuận khi cả hai bên đều có nhãn hợp lệ.
 
-Thời gian tính bằng đồng hồ đơn điệu trong từng worker, gồm chuẩn bị model/API,
-suy luận, xử lý và lưu kết quả; không gồm chờ hàng đợi hoặc khoảng dừng giữa các
-lần tiếp tục. Trung bình tính trên số bình luận đã gán. Chỉ hiển thị tỷ lệ tổng thời
-gian giữa hai nhánh khi cả hai hoàn tất cùng tập dữ liệu. Thời gian từng bình luận
-được lưu riêng trong CSV.
+## Theo dõi tiến độ
 
-Có thể dừng và tiếp tục từng nhánh. Các kết quả đã lưu được giữ lại và không gọi
-API lần nữa cho những mẫu đó. Yêu cầu API đang thực thi phải kết thúc trước khi
-dừng; nếu tiến trình chết sau khi API đã xử lý nhưng trước khi lưu, lần chạy tiếp
-có thể gọi lại mẫu đó. Thay endpoint/model/key của kết nối hoặc trọng số ML cần
-tạo lượt mới để không trộn cấu hình.
+Trong khi chờ, chọn **Chạy nền** nếu cần làm việc khác. Khi có đủ kết quả, màn hình duyệt mở để người dùng kiểm tra từng câu. Nếu một nhánh gặp lỗi, có thể duyệt các câu đã có gợi ý, tự gán hoặc thử lại phần còn thiếu.
 
-## Phạm vi nhánh này
+| Hiện tượng | Cách xử lý |
+|---|---|
+| LLM trả về 401 | Kiểm tra đúng nhà cung cấp, khóa và quyền dùng mô hình ở [Mô hình & API](PROVIDER_SETTINGS_VI.md). Lượt chạy chưa tự dừng ở lỗi 401 đầu tiên. |
+| LLM trả về 429 | Lượt HITL tạm dừng gửi qua kết nối bị giới hạn. Chờ hết đếm ngược rồi bấm **Thử lại LLM API**. |
+| Cấu hình API, trọng số hoặc bộ nhãn đã đổi | Kiểm tra tính tương thích và tạo lượt mới. Lượt cũ giữ cấu hình ban đầu. |
+| Đang xử lý thì đóng ứng dụng | Mở lại nguồn, kiểm tra tiến độ và chọn **Tiếp tục tạo gợi ý** nếu có. |
 
-Giao diện gán thủ công và các mục nghiên cứu/kiểm tra nhãn thủ công đã được gỡ
-khỏi điều hướng. Dữ liệu và API cũ được giữ cho lịch sử. Kết quả tự động có bảng
-riêng, không ghi đè nhãn người hoặc mặc định trở thành gold. Nút chạy gán nhãn
-theo nguồn/dự án đưa về cùng trang tự động. Công cụ thử dự đoán một câu vẫn nằm
-ở Model & API.
+Bản Windows mặc định giãn cách các yêu cầu LLM từ xa ít nhất một giây trên mỗi kết nối. Có thể tăng `LLM_REQUEST_INTERVAL` trong `.env.local` hoặc `.env` của Docker rồi khởi động lại. Với lỗi 429, hệ thống dùng `Retry-After` và mặc định chờ 60 giây khi thiếu thông tin. Hệ thống không tự gửi lại yêu cầu đó.
 
-Khi cập nhật source, chạy lại `RUN_NATIVE_WINDOWS.bat` để migrate bảng mới và
-build giao diện. Trọng số Transformer vẫn tải riêng theo `MODELS_VI.md`.
+## Khi chỉ cần xuất dự đoán
+
+Bỏ chọn **Chuyển cho người duyệt (HITL)** ở bước đầu để tạo lượt tự động riêng. Chế độ này cần Local, xử lý cả phạm vi đã chọn và có thể gọi thêm LLM nếu dự án có kết nối đang hoạt động. Kiểm tra phần xác nhận trước khi chạy.
+
+Các lượt riêng nằm bên dưới trang gán sơ bộ. Xem số dự đoán thành công của từng nhánh, lọc những câu khác nhãn hoặc chọn **Tải kết quả CSV**. Thời gian xử lý từng nhánh phụ thuộc vào số câu hoàn thành. Chỉ so tổng thời gian khi hai nhánh đã chạy trên cùng tập câu.
+
+Ứng dụng giữ kết quả đã ghi khi tiếp tục tác vụ. Nếu nhà cung cấp đã xử lý một yêu cầu nhưng ứng dụng chưa kịp lưu phản hồi trước khi dừng, việc chạy lại câu đó có thể phát sinh phí. Xem [hướng dẫn duyệt](HUMAN_IN_THE_LOOP_VI.md) để xuất quyết định của người gán.
