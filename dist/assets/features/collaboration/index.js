@@ -1,18 +1,18 @@
-import {runWizard} from '../../core/run-wizard.js?v=56abe01d4a2a';
-import {runOptions,updateOptions,contextLabel} from '../../core/context-options.js?v=56abe01d4a2a';
-import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,scopeDraftKind} from '../../core/annotation-scope.js?v=56abe01d4a2a';
-import {state,DEMO} from '../../core/state.js?v=56abe01d4a2a';
-import {api,projectQuery,exportFile} from '../../core/api.js?v=56abe01d4a2a';
-import {refresh,navigate} from '../../core/events.js?v=56abe01d4a2a';
-import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=56abe01d4a2a';
-import {T,esc,icon,badge,heading,btn,select,textarea,field,formEnd,modal,closeModal,toast,dismissToast,empty} from '../../core/ui.js?v=56abe01d4a2a';
-import {workspace,suggestion,translationView,waitingForLLM} from './workspace.js?v=56abe01d4a2a';
-import {administration} from './administration.js?v=56abe01d4a2a';
-import {startAssistedRun,watchRun,watchedRuns,unwatch,runProgress} from '../../core/run-watch.js?v=56abe01d4a2a';
-import {queueComment,statusBadge,reviewStats} from './review-status.js?v=56abe01d4a2a';
-import {progressCard,tickDelay,updateProgress} from './progress.js?v=56abe01d4a2a';
-import {groupPanel,groupFor,groupName,pairedRun} from './groups.js?v=56abe01d4a2a';
-import {bulkButton,previewBulk,saveBulk} from './bulk-review.js?v=56abe01d4a2a';
+import {runWizard} from '../../core/run-wizard.js?v=b752c7220df8';
+import {runOptions,updateOptions,contextLabel} from '../../core/context-options.js?v=b752c7220df8';
+import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,scopeDraftKind} from '../../core/annotation-scope.js?v=b752c7220df8';
+import {state,DEMO} from '../../core/state.js?v=b752c7220df8';
+import {api,projectQuery,exportFile} from '../../core/api.js?v=b752c7220df8';
+import {refresh,navigate} from '../../core/events.js?v=b752c7220df8';
+import {readDraft,writeDraft,clearDraft,rememberWorkspace} from '../../core/workspace-drafts.js?v=b752c7220df8';
+import {T,esc,icon,badge,heading,btn,select,textarea,field,formEnd,modal,closeModal,toast,dismissToast,empty} from '../../core/ui.js?v=b752c7220df8';
+import {workspace,suggestion,translationView,waitingForLLM} from './workspace.js?v=b752c7220df8';
+import {administration} from './administration.js?v=b752c7220df8';
+import {startAssistedRun,watchRun,watchedRuns,unwatch,runProgress} from '../../core/run-watch.js?v=b752c7220df8';
+import {queueComment,statusBadge,reviewStats} from './review-status.js?v=b752c7220df8';
+import {progressCard,tickDelay,updateProgress} from './progress.js?v=b752c7220df8';
+import {groupPanel,groupFor,groupName,pairedRun} from './groups.js?v=b752c7220df8';
+import {bulkButton,previewBulk,saveBulk} from './bulk-review.js?v=b752c7220df8';
 
 let queuePage=0;
 let showGroups=false,preferredGroup='disagreement';
@@ -158,14 +158,15 @@ export async function load(){
  const choice=run&&mode?.version===modeVersion(run)?mode.choice:'';
  if(run)unwatch(run.id,scopeId);
  const active=run&&[run.local_job,run.api_job].some(activeJob);
- const preview=active&&run.options?.resume_of&&saved?.open&&restorePairId&&choice==='preview';
+ const preview=active&&!run.requires_both&&run.options?.resume_of&&saved?.open&&restorePairId&&choice==='preview';
  rows=runId&&(!active||preview)?await fetchRows():[];
- const missing=rows.some(r=>needsReview(r)&&!r.has_suggestion);
+ const stopped=run&&[run.local_job,run.api_job].some(job=>job?.status==='cancelled');
+ const missing=stopped||rows.some(r=>needsReview(r)&&!r.has_suggestion);
  readyOnly=choice==='ready'&&missing&&rows.some(r=>r.has_suggestion&&needsReview(r));
  if(run&&(run.local_job||run.api_job)&&!preview&&(active||(missing&&!readyOnly&&choice!=='manual'))){
-  const view={run,source:scopeId,locked:locked(),canPreview:Boolean(run.options?.resume_of&&saved?.open&&restorePairId)};
+  const view={run,source:scopeId,locked:locked(),canPreview:Boolean(!run.requires_both&&run.options?.resume_of&&saved?.open&&restorePairId)};
   await updateProgress(view);
-  if(view.offline||view.progress.active||view.progress.failed||!view.progress.total){
+  if(view.offline||!view.progress.can_auto_open){
    if(!view.offline&&!view.progress.active&&!rows.length)rows=await fetchRows();
    view.canReview=rows.some(r=>r.has_suggestion&&needsReview(r));
    if(view.offline||view.progress.active||!finishedQueue()){
@@ -193,6 +194,7 @@ async function fetchRows(){
  if(scopeId&&String(result.scope_source_id)!==scopeId)throw new Error(T('Backend chưa lọc hàng đợi theo video. Khởi động lại backend trước khi tiếp tục.','Backend did not filter the queue by video. Restart the backend before continuing.'));
  return result.rows;
 }
+const groupResults=()=>groupPanel(selectedRun(),rows,eligibleReview,preferredGroup,state.workspace.project.can_manage&&!locked());
 export function render(){
  if(preparing)return `<div class="workspace-focused">${heading(T('Chuẩn bị duyệt nhãn · HITL','Preparing review · HITL'),T('Theo dõi kết quả gán nhãn sơ bộ của lượt này.','Track model results for this run.'))}${sourceScopeBar('human-review')}
   <div class="run-picker"><label for="paired-run">${T('Lượt hỗ trợ','Assisted run')}</label><select id="paired-run">${data.runs.map(r=>`<option value="${r.id}" ${String(r.id)===String(runId)?'selected':''}>#${r.id} · ${r.count} ${T('bình luận','comments')}</option>`).join('')}</select></div>
@@ -202,7 +204,7 @@ export function render(){
  if(data.blind)return `<div class="workspace-focused">${title}${!data.blind_pairs?.length?`<a class="btn primary" href="#budget">${T('Tiếp tục lượt độc lập','Continue blind review')}</a>`:''}<div id="hitl-workspace-slot">${empty(T('Tiếp tục mẫu đang làm','Finish current blind sample'),T('Hoàn tất lượt độc lập đang mở trước khi nhận mẫu khác.','Complete the active independent sample before claiming another.'))}${(data.blind_pairs||[]).map(id=>btn(T('Mở mẫu đang làm','Open active sample'),'collaboration:open','primary','',`data-id="${id}"`)).join('')}</div></div>`;
  return `<div class="workspace-focused">${title}<div id="hitl-progress">${progressMarkup()}</div>`+
  (state.workspace.project.is_demo?`<p class="hitl-demo-notice">${T('Dữ liệu minh họa · Không phải kết quả thực nghiệm.','Illustrative sample data · Not experimental results.')}</p>`:'')+
- `<div id="hitl-workspace-slot">${showGroups?groupPanel(selectedRun(),rows,eligibleReview,preferredGroup):current&&pairDraft?workspace(current,pairDraft,labelCatalog.labels,state.workspace.preferences,workspacePosition()):finishedQueue()&&!restorePairId?reviewSummary():empty(rows.length?T('Đang mở bình luận…','Opening comment…'):T('Chưa có lượt hỗ trợ gán nhãn','No assisted review runs yet'),T('Tạo lượt hỗ trợ hoặc mở Gán nhãn thủ công để bắt đầu mà chưa cần model/API.','Create an assisted run or open Manual annotation to start without a model/API.'),`<a class="btn" href="#manual-annotation">${T('Gán nhãn thủ công','Manual annotation')}</a>`)}</div>`+
+ `<div id="hitl-workspace-slot">${showGroups?groupResults():current&&pairDraft?workspace(current,pairDraft,labelCatalog.labels,state.workspace.preferences,workspacePosition()):finishedQueue()&&!restorePairId?reviewSummary():empty(rows.length?T('Đang mở bình luận…','Opening comment…'):T('Chưa có lượt hỗ trợ gán nhãn','No assisted review runs yet'),T('Tạo lượt hỗ trợ hoặc mở Gán nhãn thủ công để bắt đầu mà chưa cần model/API.','Create an assisted run or open Manual annotation to start without a model/API.'),`<a class="btn" href="#manual-annotation">${T('Gán nhãn thủ công','Manual annotation')}</a>`)}</div>`+
  `<details class="annotation-extra hitl-queue"><summary>${T('Hàng đợi người duyệt','Review queue')} · ${rows.length} ${T('bình luận','comments')} <span id="hitl-queue-priority" class="hitl-priority-count">${priorityCount()}</span></summary><div id="hitl-queue-body">${humanQueue()}</div></details>`+
  `<details class="annotation-extra hitl-administration"><summary>${T('Cấu hình, phản hồi và báo cáo','Settings, feedback & reports')}</summary>${administration(data,runId)}</details></div>`;
 }
@@ -474,7 +476,7 @@ export async function action(name,el,event){
  }
  if(name==='useSaved'||name==='keepDraft'){resolveDraft(name==='useSaved');return;}
  if(name==='groups'){
-  modal(T('Thống kê lượt','Review statistics')+' #'+runId,groupPanel(selectedRun(),rows,eligibleReview,preferredGroup));
+  modal(T('Thống kê lượt','Review statistics')+' #'+runId,groupResults());
   return;
  }
  if(name==='chooseGroup'){

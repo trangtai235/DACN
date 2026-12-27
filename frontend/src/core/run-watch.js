@@ -26,14 +26,15 @@ export function unwatch(id,source){
 }
 export function watchRun(id,source,progress){
  unwatch(id,source);
- writeDraft('background-runs',[...watchedRuns(),{id,source,done:progress.total-progress.pending,total:progress.total}]);
+ writeDraft('background-runs',[...watchedRuns(),{id,source,done:progress.complete,total:progress.total}]);
 }
 export function watchMarkup(){
  if(DEMO||!state.workspace?.project)return '';
  return watchedRuns().map(r=>{
   const status=r.finished?(r.failed?T('Cần kiểm tra','Needs attention'):T('Sẵn sàng duyệt','Ready for review')):
    r.offline?T('Đang kết nối lại','Reconnecting'):T('Đang xử lý','Processing');
-  return btn(`${T('Lượt','Run')} #${Number(r.id)} · ${status} · ${Number(r.done)}/${Number(r.total)}`,'collaboration:watched','sm',r.finished?'arrow':'clock',`data-id="${Number(r.id)}" data-source="${Number(r.source)||''}"`);
+  const count=`${Number(r.done)}/${Number(r.total)}`+(r.partial?T(' đủ hai gợi ý',' with both suggestions'):'');
+  return btn(`${T('Lượt','Run')} #${Number(r.id)} · ${status} · ${count}`,'collaboration:watched','sm',r.finished?'arrow':'clock',`data-id="${Number(r.id)}" data-source="${Number(r.source)||''}"`);
  }).join('');
 }
 let polling=false;
@@ -52,8 +53,13 @@ async function pollBackground(){
    if(!entry)continue;
    entry.offline=!result;
    if(result){
-    Object.assign(entry,{done:result.total-result.pending,total:result.total,finished:!result.active,failed:result.failed||!result.total});
-    if(entry.finished)toast(`${T('Lượt','Run')} #${id} · ${result.ready}/${result.total} ${T('bình luận có gợi ý','comments with suggestions')}`,Boolean(entry.failed),{duration:8000});
+    Object.assign(entry,{done:result.complete,total:result.total,finished:!result.active,failed:!result.can_auto_open,
+     partial:result.can_auto_open&&result.complete<result.total});
+    if(entry.finished){
+     const label=result.requires_both?T('bình luận đủ hai gợi ý','comments with both suggestions'):T('bình luận có gợi ý','comments with suggestions');
+     const status=entry.failed?T(' · Cần kiểm tra',' · Needs attention'):entry.partial?T(' · Có thể duyệt ngay',' · Ready for review'):'';
+     toast(`${T('Lượt','Run')} #${id} · ${entry.done}/${entry.total} ${label}${status}`,entry.failed,{duration:8000});
+    }
    }
    writeDraft('background-runs',runs);
   }

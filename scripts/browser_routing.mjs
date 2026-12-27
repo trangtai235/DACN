@@ -61,8 +61,36 @@ try{
  await next.locator('[name=inference_mode]').selectOption('parallel');
  assert.ok(await next.locator('[name=confidence_threshold]').isDisabled());
  for(let step=0;step<3;step++)await next.locator('[type=submit]').click();
+ const progress=page.locator('#run-progress');
+ await progress.getByText('Đang chờ LLM API…').waitFor();
+ assert.equal(await progress.locator('progress[aria-label="Local"]').getAttribute('value'),'4');
+ assert.equal(await progress.locator('.run-meter progress').getAttribute('value'),'0');
+ assert.equal(await groups.count(),0);
+ assert.equal(await page.locator('.yt-comment-text').count(),0);
+ await capture('routing-wait-for-both');
+ await click('background');
+ await page.waitForURL('**/#overview');
+ const shortcut=page.locator('#run-watch button').filter({hasText:'Sẵn sàng duyệt'});
+ await shortcut.waitFor();
+ assert.match(await shortcut.innerText(),/3\/4 đủ hai gợi ý/);
+ await shortcut.click();
  await groups.waitFor();
- assert.equal(await groups.locator('[data-group="agreement"] strong').innerText(),'2');
+ assert.equal(await progress.count(),0);
+ assert.equal(await groups.locator('[data-group="local_fallback"] strong').innerText(),'1');
+ assert.match(await groups.innerText(),/1 bình luận chỉ có một gợi ý/);
+ assert.match(await groups.locator('[data-branch="api"]').innerText(),/Thử lại LLM API \(1\)/);
+ assert.equal(writes.length,2);
+ await capture('routing-incomplete');
+ await click('retryMissing');
+ const retry=page.locator('form[data-submit="collaboration:retryMissing"]');
+ assert.match(await retry.innerText(),/1 bình luận/);
+ await retry.locator('[type=submit]').click();
+ await retry.waitFor({state:'detached'});
+ // The prior results are already visible when the retry starts.
+ await progress.locator('.is-waiting').waitFor();
+ await groups.waitFor();
+ assert.equal(await groups.locator('[data-group="local_fallback"]').count(),0);
+ assert.equal(await groups.locator('[data-group="agreement"] strong').innerText(),'3');
  assert.equal(await groups.locator('[data-group="local_confident"]').count(),0);
  await capture('routing-parallel');
  const go=async id=>{

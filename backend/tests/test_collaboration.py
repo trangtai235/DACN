@@ -386,6 +386,8 @@ class CollaborationTests(TestCase):
         self.assertEqual(pair.local_prediction.config_snapshot['confidence'],.85)
         status=self.client.get(f'/api/studio/collaboration/runs/{run.id}/progress').json()
         self.assertEqual((status['ready'],status['retry']['api']),(4,0))
+        self.assertFalse(status['requires_both'])
+        self.assertEqual(status['complete'], 4)
         self.assertEqual(status['processed'],{'local':4,'api':3,'not_needed':1})
         report=comparison([run])['conditions'][1]
         self.assertEqual((report['valid'],report['not_needed'],report['errors']),(3,1,[]))
@@ -444,7 +446,10 @@ class CollaborationTests(TestCase):
             self.assertEqual(remote.call_count, 2)
             self.assertEqual(run.pairs.filter(local_prediction__isnull=False).count(), 3)
             self.assertEqual(run.pairs.filter(branches__api__state='pending').count(), 1)
-            self.assertEqual(run_progress(run,None)['retry']['api'], 2)
+            progress = run_progress(run, None)
+            self.assertEqual(progress['retry']['api'], 2)
+            self.assertEqual((progress['ready'], progress['complete']), (3, 1))
+            self.assertTrue(progress['can_auto_open'])
             saved = run.pairs.get(api_prediction__isnull=False).api_prediction_id
             denied = self.post(url,branch='api')
             self.assertEqual(denied.status_code,429)
@@ -501,7 +506,46 @@ class CollaborationTests(TestCase):
         self.assertTrue(progress['cancelled'])
         self.assertFalse(progress['active'])
         self.assertEqual(progress['ready'], 1)
+        self.assertEqual(progress['complete'], 0)
+        self.assertFalse(progress['can_auto_open'])
         self.assertEqual(progress['retry'], {'local':0,'api':1})
+
+    def test_parallel_progress_waits_for_jobs_and_matching_predictions(self):
+        Comment.objects.create(project=self.project, source=self.source, text='Another sample')
+        batch = self.batch(inference_mode='parallel')
+        url = f'/api/studio/collaboration/runs/{batch.pk}/progress'
+        first = self.execute(batch, order=('api',))
+        Job.objects.filter(pk=batch.llm_job_id).update(status='complete')
+        progress = self.client.get(url).json()
+        self.assertTrue(progress['requires_both'])
+        self.assertEqual(progress['valid'], {'local': 0, 'api': 2})
+        self.assertEqual((progress['complete'], progress['pending']), (0, 2))
+        self.assertFalse(progress['can_auto_open'])
+        self.execute(batch, order=('local',))
+        finishing = self.client.get(url).json()
+        self.assertEqual(finishing['complete'], 2)
+        self.assertFalse(finishing['can_auto_open'])
+        Job.objects.filter(pk=batch.local_job_id).update(status='complete')
+        self.assertTrue(self.client.get(url).json()['can_auto_open'])
+
+        # Each branch has one result, but for different comments.
+        first.refresh_from_db()
+        second = batch.pairs.exclude(pk=first.pk).get()
+        for pair, key in ((first, 'local'), (second, 'api')):
+            pair.branches[key] = {'state': 'error', 'error': 'HTTP 503'}
+            setattr(pair, key + '_prediction', None)
+            pair.save()
+        partial = self.client.get(url).json()
+        self.assertEqual(partial['valid'], {'local': 1, 'api': 1})
+        self.assertEqual((partial['ready'], partial['complete'], partial['pending']), (2, 0, 0))
+        self.assertTrue(partial['can_auto_open'])
+        self.assertEqual(partial['retry'], {'local': 1, 'api': 1})
+        first.branches['api'] = {'state': 'error', 'error': 'HTTP 503'}
+        first.api_prediction = None
+        first.save()
+        missing = self.client.get(url).json()
+        self.assertEqual((missing['ready'], missing['failed']), (1, 1))
+        self.assertFalse(missing['can_auto_open'])
 
     def test_stale_text_context_and_schema_history(self):
         batch = self.batch(); pair = self.execute(batch)

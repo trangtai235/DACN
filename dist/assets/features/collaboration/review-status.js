@@ -1,4 +1,4 @@
-import {T,btn,esc} from '../../core/ui.js?v=56abe01d4a2a';
+import {T,btn,esc} from '../../core/ui.js?v=b752c7220df8';
 
 // The queue and the workspace describe the same result, before or after revealing a label.
 export function suggestionStatus(row){

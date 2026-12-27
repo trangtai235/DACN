@@ -40,17 +40,20 @@ class ModelRoutingBrowserTests(StaticLiveServerTestCase):
         def classify(project, texts, model_id):
             score = .95 if texts[0].endswith('0') else .65
             return [{'label':'NON_TOXIC','config_snapshot':{'confidence':score,'confidence_kind':'bio_word'}}]
+        failures = iter(['HTTP 429', 'HTTP 503'])
         def api_response(connection, text, labels, **options):
-            if text.endswith('3'):
-                raise ValueError('HTTP 429')
+            if text.endswith('3') and (failure := next(failures, None)):
+                raise ValueError(failure)
             return {'label':'TOXIC' if text.endswith('2') else 'NON_TOXIC'}
         def finish_queued(run, scope):
             progress = run_progress(run,scope)
-            for job in {run.local_job,run.llm_job}:
+            # Finish only one worker per poll so the browser sees a Local-only result.
+            for job in (run.local_job,run.llm_job):
                 if job and job.status=='queued':
                     run_branch(job,json.loads(job.payload))
                     job.status='complete'
                     job.save(update_fields=['status'])
+                    break
             return progress
         with local_model_fixture() as (path, report), \
              patch('studio.services.collaboration.run_progress',side_effect=finish_queued), \
@@ -63,6 +66,6 @@ class ModelRoutingBrowserTests(StaticLiveServerTestCase):
             result=subprocess.run(['node',str(settings.ROOT_DIR/'scripts/browser_routing.mjs'),self.live_server_url],
                                   env=env,capture_output=True,encoding='utf-8',timeout=140)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-        self.assertEqual(predict.call_count,7)
+        self.assertEqual(predict.call_count,8)
         self.assertEqual(Annotation.objects.count(),2)
         self.assertEqual(project.auto_label_runs.latest('id').options['inference_mode'],'parallel')

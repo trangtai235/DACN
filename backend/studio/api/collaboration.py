@@ -64,6 +64,7 @@ def dashboard(request):
     return JsonResponse({'scope_source_id':source.pk if source else None,'schema': {'id': schema.pk, 'version': schema.version, 'sha256': schema.sha256, **schema.snapshot},
         'schemas': [{'id': s.id, 'version': s.version, 'sha256': s.sha256, 'snapshot': s.snapshot} for s in project.label_schemas.order_by('-version')[:20]],
         'runs': [{'id': r.pk, 'count':r.pairs.filter(comment__source=source).count() if source else r.pairs.count(),'total_count':r.pairs.count(), 'schema_id': r.schema_id, 'options': r.options,
+                  'requires_both': service.requires_both(r),
                   'local_job': report_job(r.local_job) if r.local_job else None, 'api_job': report_job(r.llm_job) if r.llm_job else None}
                  for r in runs.order_by('-id')[:30]],
         'models': [{'id': m.pk, 'name': m.name, 'compatibility': compatibility(m, schema),

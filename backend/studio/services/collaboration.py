@@ -74,6 +74,12 @@ def failure_reason(error):
     return 'unknown'
 
 
+def requires_both(run):
+    # A Local-first run may deliberately skip API calls. A continuation
+    # requested for one branch only must not wait for a paused branch.
+    return bool(run.local_job_id and run.llm_job_id and run.options.get('inference_mode') != 'local_first')
+
+
 def run_progress(run, source):
     """Count comments, not calls. A finished job may contain only failed predictions."""
     jobs = {'local': run.local_job, 'api': run.llm_job}
@@ -81,7 +87,9 @@ def run_progress(run, source):
     pairs = run.pairs.all()
     if source:
         pairs = pairs.filter(comment__source=source)
-    ready = pending = failed = wait = 0
+    dual = requires_both(run)
+    ready = complete = pending = failed = wait = 0
+    valid = {'local': 0, 'api': 0}
     processed = {'local': 0, 'api': 0, 'not_needed': 0}
     retry = {'local': 0, 'api': 0}
     reasons = {}
@@ -90,14 +98,16 @@ def run_progress(run, source):
     for local_id, api_id, local, api, local_error, api_error, finished, delay in pairs.values_list(
             'local_prediction_id', 'api_prediction_id', 'branches__local__state', 'branches__api__state',
             'branches__local__error', 'branches__api__error', 'branches__api__finished_at', 'branches__api__retry_after'):
-        usable = waiting = False
+        usable = 0
+        waiting = False
         if api == 'not_needed':
             processed['not_needed'] += 1
         for key, pred, status, error in (('local', local_id, local, local_error), ('api', api_id, api, api_error)):
             if status in ('complete','error'):
                 processed[key] += 1
             if pred and status == 'complete':
-                usable = True
+                valid[key] += 1
+                usable += 1
             elif jobs[key] and status in ('pending', 'running') and key in active:
                 waiting = True
             elif jobs[key] and status in ('error', 'pending', 'running'):
@@ -112,16 +122,27 @@ def run_progress(run, source):
             pending += 1
         elif usable:
             ready += 1
+            # "ready" includes partial suggestions available for manual review.
+            # Count complete pairs by comment, never by the shorter progress bar.
+            if not dual or usable == 2:
+                complete += 1
         else:
             failed += 1
     if retry['api']:
         wait = max(wait, rate_limits.remaining(run.connection_config))
+    total = ready + pending + failed
+    cancelled = any(j and j.status == 'cancelled' for j in jobs.values())
+    # Wait for both workers, then use a surviving suggestion on each comment.
+    # An explicit stop still requires the reviewer to choose how to continue.
+    can_open = bool(total and ready == total and not active and not cancelled)
     return {'id': run.pk, 'scope_source_id': source.pk if source else None,
             'elapsed': max(0, int((now - run.created_at).total_seconds())) if active else None,
-            'total': ready + pending + failed, 'ready': ready, 'pending': pending, 'failed': failed,
+            'total': total, 'ready': ready, 'pending': pending, 'failed': failed,
+            'requires_both': dual, 'complete': complete, 'valid': valid,
+            'can_auto_open': can_open,
             'active': bool(active), 'queued': bool(active) and all(j.status == 'queued' for j in active.values()),
             'stopping': any(j.cancel_requested for j in active.values()),
-            'cancelled': any(j and j.status == 'cancelled' for j in jobs.values()),
+            'cancelled': cancelled,
             'processed': processed, 'retry': retry, 'reasons': reasons, 'retry_in': wait}
 
 
