@@ -5,6 +5,7 @@ from .common import *
 from experiments.models import ModelRun
 from reviewing.models import ReviewTask
 from studio.services import collaboration as service
+from studio.services.ground_truth import require_outside_ballot
 from studio.services.bulk_review import accept_suggestions, preview_row, suggestion_kind
 from integrations import rate_limits
 from studio.services.adaptation import current_schema, compatibility, readiness, freeze_dataset
@@ -172,6 +173,7 @@ def detail(request, pair_id):
 def detail_response(request,pair_id):
     pair = get_object_or_404(PredictionPair.objects.select_related('run__schema', 'run__project','run__local_job','run__llm_job', 'comment__source'), pk=pair_id)
     project_for(request, pair.run.project_id)
+    require_outside_ballot(pair.run.project, request.user)
     source=resolve_source(pair.run.project,request.GET.get('source'))
     if source and pair.comment.source_id!=source.pk:raise Http404()
     if ReviewTask.objects.filter(run__project=pair.run.project, reviewer=request.user, state='claimed').exists():
@@ -250,6 +252,7 @@ def detail_response(request,pair_id):
 def expose(request, pair_id):
     pair = get_object_or_404(PredictionPair.objects.select_related('run__schema', 'run__project', 'comment'), pk=pair_id)
     project_for(request, pair.run.project_id)
+    require_outside_ballot(pair.run.project, request.user)
     payload=data(request)
     assisted=payload.get('assisted_view') is True
     source=resolve_source(pair.run.project,payload.get('source_id'))
@@ -337,6 +340,7 @@ def resume(request,run_id):
 @require_POST
 def save(request, pair_id):
     pair = get_object_or_404(PredictionPair, pk=pair_id); project_for(request, pair.run.project_id)
+    require_outside_ballot(pair.run.project, request.user)
     if ReviewTask.objects.filter(run__project=pair.run.project, reviewer=request.user, state='claimed').exists():
         raise PermissionError('Hoàn tất lượt kiểm tra mù trước.')
     return JsonResponse({'decision': decision_json(service.decision(pair_id, request.user, data(request)))})

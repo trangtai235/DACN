@@ -1,8 +1,8 @@
-import {showContext} from '../../core/context-options.js?v=b752c7220df8';
-import {T,esc,icon} from '../../core/ui.js?v=b752c7220df8';
-import {commentCard} from '../annotation/comment-card.js?v=b752c7220df8';
-import {suggestionStatus} from './review-status.js?v=b752c7220df8';
-import {explanation} from './progress.js?v=b752c7220df8';
+import {showContext} from '../../core/context-options.js?v=5b7b5bd78bec';
+import {T,esc,icon} from '../../core/ui.js?v=5b7b5bd78bec';
+import {commentCard} from '../annotation/comment-card.js?v=5b7b5bd78bec';
+import {suggestionStatus} from './review-status.js?v=5b7b5bd78bec';
+import {explanation} from './progress.js?v=5b7b5bd78bec';
 
 const button=(text,action,extra='',style='')=>`<button type="button" class="btn ${style}" data-action="collaboration:${action}" ${extra}>${text}</button>`;
 const color=l=>/^#[0-9a-f]{6}$/i.test(l?.color||'')?l.color:'#6d85a4';

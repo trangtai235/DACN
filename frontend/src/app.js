@@ -7,6 +7,7 @@ import * as auth from './features/auth/index.js';
 const features={
  comparison:()=>import('./features/overview/comparison.js'),
  'context-study':()=>import('./features/context-study/index.js'),
+ 'ground-truth':()=>import('./features/ground-truth/index.js'),
  projects:()=>import('./features/projects/index.js'),overview:()=>import('./features/overview/index.js'),
  datasets:()=>import('./features/datasets/index.js'),annotation:()=>import('./features/automatic/index.js'),
  models:()=>import('./features/models/index.js'),evaluation:()=>import('./features/evaluation/index.js'),

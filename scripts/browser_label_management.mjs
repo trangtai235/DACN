@@ -126,13 +126,15 @@ try{
  assert.equal(await page.locator('input[name=label]').inputValue(),'FEEDBACK');
  assert.equal(await page.locator('textarea[name=note]').inputValue(),'Bản nháp HITL sau đổi bộ nhãn');
  assert.equal(await page.locator('.span-chip').count(),1);
- await page.locator('[data-action="collaboration:expose"]').waitFor();await idle(page);
+ // The run predates the catalog edit. The reviewer must finish without seeing stale predictions.
+ await page.getByText(/Gợi ý cũ\. Hãy kiểm tra lại bộ nhãn/).waitFor();await idle(page);
+ assert.equal(await page.locator('[data-action="collaboration:expose"]').count(),0);
  assert.equal(await page.locator('[data-consensus]').count(),0);
- await click(page,'[data-action="collaboration:expose"]');
  await click(page,'[data-action="collaboration:sentence"][data-label="FEEDBACK"]');
  const pairedExport=await (await page.request.get(base+`/api/studio/export?project=${fixture.project}&format=json_sentence&scope=human`)).json();
  const pairedSaved=pairedExport.find(r=>r.text.startsWith('Bình luận phối hợp'));
  assert.equal(pairedSaved.label,'FEEDBACK');assert.equal(pairedSaved.annotators[0].spans[0].label,'FEEDBACK');
+ assert.equal(pairedSaved.annotators[0].note,'Bản nháp HITL sau đổi bộ nhãn');
  await go(page,'label-management');
  await row(page,'FEEDBACK').locator('[data-action="label-management:edit"]').click();await idle(page);
  await page.locator('[role=dialog] input[name=name]').fill('Tên đang soạn chưa lưu');

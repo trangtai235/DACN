@@ -2,6 +2,7 @@ import re,math
 from django.db.models import Q,Count
 from .common import *
 from studio.services.quality import quality
+from studio.services.ground_truth import require_outside_ballot
 
 def annotation_state(comment,user):
     mine=Annotation.objects.filter(comment=comment,user=user).select_related('label').first()
@@ -61,6 +62,7 @@ def workspace(request):
 @require_POST
 def submit(request,comment_id):
     c=get_object_or_404(Comment,pk=comment_id);project=project_for(request,c.project_id);prefs=writable(project);p=data(request)
+    require_outside_ballot(project, request.user)
     source=resolve_source(project,p.get('source_id'))
     if source and c.source_id!=source.pk:raise ValueError('Bình luận không thuộc video/nguồn đã chọn.')
     with transaction.atomic():

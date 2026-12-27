@@ -62,6 +62,17 @@ class CollaborationTests(TestCase):
         return FeedbackApproval.objects.create(comment=comment, schema=schema, decision=d, decision_revision=d.revision,label=label, text=comment.text,
             text_hash=text_hash(comment.text, comment.context), source_id_snapshot=comment.source_id, approved_by=self.owner)
 
+    def test_reference_set_holds_out_entire_source_from_feedback(self):
+        schema = current_schema(self.project)
+        self.approve_feedback(self.comment,schema,'NON_TOXIC')
+        self.assertEqual(len(eligible_feedback(self.project,schema)),1)
+        result = self.post('studio/ground-truth/create',project=self.project.pk,name='Holdout',source=self.source.pk)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(eligible_feedback(self.project,schema),[])
+        self.assertEqual(retrieve(self.project,schema,self.comment),[])
+        self.post(f"studio/ground-truth/{result.json()['id']}/change",project=self.project.pk,action='cancel')
+        self.assertEqual(len(eligible_feedback(self.project,schema)),1)
+
     def test_bulk_accept_conflicts_are_explicit_scoped_and_assisted(self):
         from studio.services.experiment_reports import review_impact
         second = Source.objects.create(project=self.project, name='Other video')

@@ -1,7 +1,7 @@
-import {T,esc,btn,modal,select,formEnd} from '../../core/ui.js?v=b752c7220df8';
-import {readDraft} from '../../core/workspace-drafts.js?v=b752c7220df8';
-import {scopeDraftKind,annotationSource} from '../../core/annotation-scope.js?v=b752c7220df8';
-import {api} from '../../core/api.js?v=b752c7220df8';
+import {T,esc,btn,modal,select,formEnd} from '../../core/ui.js?v=5b7b5bd78bec';
+import {readDraft} from '../../core/workspace-drafts.js?v=5b7b5bd78bec';
+import {scopeDraftKind,annotationSource} from '../../core/annotation-scope.js?v=5b7b5bd78bec';
+import {api} from '../../core/api.js?v=5b7b5bd78bec';
 
 export const bulkButton=(enabled=true)=>btn(T('Đồng ý tất cả gợi ý AI','Accept all AI suggestions'),
  'collaboration:bulkAccept',enabled?'primary sm':'sm','check',enabled?'':'disabled');

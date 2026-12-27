@@ -66,8 +66,10 @@ def manager(project,user):return project.owner_id==user.id or Membership.objects
 
 
 def in_blind(project,user):
-    from studio.models import PairDecision
-    return (ReviewTask.objects.filter(run__project=project,reviewer=user,state='claimed').exists() or
+    from studio.models import PairDecision,ReferenceSet
+    from studio.services.ground_truth import assigned
+    return (ReferenceSet.objects.filter(assigned(user),project=project,status='active').exists() or
+            ReviewTask.objects.filter(run__project=project,reviewer=user,state='claimed').exists() or
             PairDecision.objects.filter(pair__run__project=project,user=user,status__in=['blind','preliminary'],exposed_at__isnull=True).exists())
 
 

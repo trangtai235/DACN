@@ -58,12 +58,21 @@ def compatibility(model, schema):
 
 
 def eligible_feedback(project, schema):
+    from studio.models import ReferenceItem
+    reserved = ReferenceItem.objects.filter(dataset__project=project).exclude(dataset__status='cancelled')
     excluded = set(DataPartition.objects.filter(comment__project=project).exclude(role='support').values_list('comment_id', flat=True))
+    excluded.update(reserved.values_list('original_id', flat=True))
     excluded.update(ReferenceLabel.objects.filter(comment__project=project).values_list('comment_id', flat=True))
     # Exclude duplicates of every held-out text as well as the held-out IDs.
     held_text = {canonical(t) for t in project.comments.filter(pk__in=excluded).values_list('text', flat=True)}
     held_sources=set(project.comments.filter(pk__in=excluded).values_list('source_id',flat=True))
+    # Retain the original text and source even when a comment is edited or removed.
+    for original, source_id in reserved.values_list('text', 'source_id_snapshot'):
+        held_text.add(canonical(original))
+        if source_id:
+            held_sources.add(source_id)
     held_videos=set(project.sources.filter(pk__in=held_sources,kind='youtube').exclude(external_id='').values_list('external_id',flat=True))
+    held_videos.update(v for v in project.reference_sets.exclude(status='cancelled').values_list('origin__video',flat=True) if v)
     rows = FeedbackApproval.objects.filter(comment__project=project, schema=schema, revoked=False).exclude(comment_id__in=excluded).select_related('decision__annotation__label', 'comment__source').order_by('id')
     result = []
     for row in rows:

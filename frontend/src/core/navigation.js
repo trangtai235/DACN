@@ -11,6 +11,7 @@ export const nav = [
  ['budget','Kiểm tra theo ngân sách','Budgeted review','clock'],
  ['comparison','So sánh mô hình','Model comparison','chart'],
  ['context-study','Hiệu quả ngữ cảnh','Measure impact','chart'],
+ ['ground-truth','Nhãn tham chiếu','Ground truth','shield'],
  ['exports','Kết quả & xuất','Results & export','download'],
  ['quality','Chất lượng & đồng thuận','Quality & agreement','shield'],
  ['versions','Phiên bản dữ liệu','Dataset versions','layers'],
@@ -23,7 +24,7 @@ export const nav = [
 export function navigation(route) {
  const manage=state.workspace?.project?.can_manage;
  const steps=manage?['datasets','annotation','human-review','exports']:['datasets','manual-annotation','human-review'];
- const analysis=['comparison','context-study','evaluation','quality','budget'];
+ const analysis=['comparison','context-study','ground-truth','evaluation','quality','budget'];
  const settings=['label-management','models','members','versions','project-settings'];
  const link=id=>{
   const [,vi,en,ico]=nav.find(([key])=>key===id),n=steps.indexOf(id);
@@ -34,6 +35,6 @@ export function navigation(route) {
  if(!state.workspace?.project)return '';
  return `<nav aria-label="${T('Điều hướng dự án','Project navigation')}">
  ${link('overview')}<div class="nav-section-label">${T('Quy trình','Workflow')}</div>${steps.map(link).join('')}
- ${manage?link('manual-annotation')+section(T('Phân tích','Analysis'),analysis,'chart')+section(T('Quản lý','Management'),settings,'settings',true):link('label-management')+link('budget')}
+ ${manage?link('manual-annotation')+section(T('Phân tích','Analysis'),analysis,'chart')+section(T('Quản lý','Management'),settings,'settings',true):link('ground-truth')+link('label-management')+link('budget')}
  </nav>`;
 }

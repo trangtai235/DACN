@@ -3,7 +3,11 @@ from .api import projects,annotations,versions,integrations,sources,accounts,res
 from .api import collaboration as paired
 from .api import budget
 from .api import translations
+from .api import ground_truth
 urlpatterns=[path('research-queue',research.queue),
+ path('ground-truth',ground_truth.overview),path('ground-truth/create',ground_truth.create),
+ path('ground-truth/<int:pk>',ground_truth.detail),path('ground-truth/<int:pk>/change',ground_truth.change),
+ path('ground-truth/<int:pk>/results',ground_truth.results),
  path('budget',budget.overview),path('budget/runs/<int:run_id>/control',budget.control),
  path('budget/tasks/<int:task_id>/clock',budget.clock),path('budget/runs/<int:run_id>/report',budget.evaluation),
  path('collaboration',paired.dashboard),path('collaboration/start',paired.start),path('collaboration/runs/<int:run_id>',paired.pairs),
