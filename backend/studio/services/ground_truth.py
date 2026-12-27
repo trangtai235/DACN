@@ -39,7 +39,8 @@ def create(project, actor, payload, upload=None, previous=None):
         if previous.status != 'locked' or hasattr(previous, 'successor'):
             raise ValueError('Chỉ tạo phiên bản từ bản đã khóa mới nhất.')
         rows = previous.items.order_by('pk').values_list('original_id', 'text', 'context', 'archived')
-        schema, origin = previous.schema, previous.origin
+        schema, origin = previous.schema, previous.origin.copy()
+        origin.pop('judge_prior_exposure', None)
     elif payload.get('mode') == 'archive':
         run = get_object_or_404(AutoLabelRun, project=project, pk=payload.get('run'), schema__isnull=False)
         rows = archived_pairs(upload, run)
@@ -97,23 +98,47 @@ def prior_exposure(dataset, users):
     return seen
 
 
+def eligibility(dataset, members):
+    """Return distinct candidate pools for the same rules used at assignment."""
+    from core.api.common import in_blind
+    seen = prior_exposure(dataset, [m.user_id for m in members])
+    result = {'seen': sorted(seen), 'readers': [], 'judges': [], 'busy': [], 'inactive': []}
+    for member in members:
+        uid = member.user_id
+        if not member.user.is_active:
+            result['inactive'].append(uid)
+        elif in_blind(dataset.project, member.user):
+            result['busy'].append(uid)
+        elif uid not in seen:
+            result['readers'].append(uid)
+            result['judges'].append(uid)
+        elif member.role == 'manager' or uid == dataset.project.owner_id:
+            result['judges'].append(uid)
+    return result
+
+
 def assign(dataset, actor, payload):
     if dataset.status != 'draft':
         raise ValueError('Bộ này đã được phân công.')
     users = [int(payload.get(r) or 0) for r in ROLES]
-    members = Membership.objects.filter(project=dataset.project, user_id__in=users, user__is_active=True)
-    if len(set(users)) != 3 or members.count() != 3:
-        raise ValueError('Cần ba thành viên khác nhau trong cùng dự án.')
-    from core.api.common import in_blind
-    if any(in_blind(dataset.project, m.user) for m in members.select_related('user')):
+    members = list(Membership.objects.select_related('user').filter(project=dataset.project, user_id__in=users))
+    if len(set(users)) != 3 or len(members) != 3 or any(not m.user.is_active for m in members):
+        raise ValueError('Cần ba thành viên khác nhau đang hoạt động trong cùng dự án.')
+    choices = eligibility(dataset, members)
+    if choices['busy']:
         raise ValueError('Một thành viên đang chấm độc lập ở phiên khác. Hoàn tất phiên đó trước.')
-    if prior_exposure(dataset, users):
-        raise ValueError('Có người đã xem gợi ý hoặc từng gán nhãn trên mẫu này. Chọn người khác hoặc tập mới.')
+    if any(uid not in choices['readers'] for uid in users[:2]):
+        raise ValueError('Cả hai người chấm phải chưa xem gợi ý AI hoặc nhãn cũ của các câu trong bộ này.')
+    if users[2] not in choices['judges']:
+        raise ValueError('Chỉ quản lý dự án được phân xử khi đã xem gợi ý AI hoặc nhãn cũ.')
+    # Freeze the exception at assignment. Later activity cannot grant it retroactively.
+    dataset.origin = {**dataset.origin, 'judge_prior_exposure': users[2] in choices['seen']}
     for role, uid in zip(ROLES, users):
         setattr(dataset, role + '_id', uid)
     dataset.status = 'active'
     dataset.save()
-    audit(dataset.project, actor, 'reference_assigned', dataset=dataset.pk, users=users)
+    audit(dataset.project, actor, 'reference_assigned', dataset=dataset.pk, users=users,
+          judge_prior_exposure=dataset.judge_prior_exposure)
 
 
 def agreement(rows):
@@ -154,7 +179,13 @@ def vote(dataset, user, payload):
     role = role_for(dataset, user)
     if not role or dataset.status != 'active':
         raise PermissionError('Bạn chưa được phân công hoặc bộ đã đóng.')
-    if payload.get('independent') is not True or prior_exposure(dataset, [user.id]):
+    if role == 'judge' and dataset.judge_prior_exposure:
+        from core.api.common import manager
+        if not manager(dataset.project, user):
+            raise PermissionError('Cần quyền quản lý dự án để phân xử khi đã xem gợi ý hoặc nhãn cũ.')
+        if payload.get('acknowledge_prior_exposure') is not True:
+            raise ValueError('Hãy xác nhận đã xem gợi ý hoặc nhãn cũ trước khi phân xử.')
+    elif payload.get('independent') is not True or prior_exposure(dataset, [user.id]):
         raise ValueError('Chỉ chấm khi chưa xem kết quả AI và nhãn cũ.')
     rows = list(dataset.items.only('pk','vote_a','vote_b','decision','spot_check','final_label').order_by('pk'))
     row = next_item(dataset, rows, role)

@@ -1,11 +1,11 @@
-import {runWizard} from '../../core/run-wizard.js?v=5b7b5bd78bec';
-import {runOptions,updateOptions} from '../../core/context-options.js?v=5b7b5bd78bec';
-import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,changeSourceScope} from '../../core/annotation-scope.js?v=5b7b5bd78bec';
-import {state,DEMO} from '../../core/state.js?v=5b7b5bd78bec';
-import {api} from '../../core/api.js?v=5b7b5bd78bec';
-import {startAssistedRun} from '../../core/run-watch.js?v=5b7b5bd78bec';
-import {refresh,navigate} from '../../core/events.js?v=5b7b5bd78bec';
-import {T,esc,heading,btn,panel,select,closeModal,toast,num,pct,date,nativeRequired} from '../../core/ui.js?v=5b7b5bd78bec';
+import {runWizard} from '../../core/run-wizard.js?v=3ed830cee01e';
+import {runOptions,updateOptions} from '../../core/context-options.js?v=3ed830cee01e';
+import {annotationSourceId,selectAnnotationSource,sourceScopeBar,sourceQuery,changeSourceScope} from '../../core/annotation-scope.js?v=3ed830cee01e';
+import {state,DEMO} from '../../core/state.js?v=3ed830cee01e';
+import {api} from '../../core/api.js?v=3ed830cee01e';
+import {startAssistedRun} from '../../core/run-watch.js?v=3ed830cee01e';
+import {refresh,navigate} from '../../core/events.js?v=3ed830cee01e';
+import {T,esc,heading,btn,panel,select,closeModal,toast,num,pct,date,nativeRequired} from '../../core/ui.js?v=3ed830cee01e';
 
 let listing={runs:[],api_ready:false},detail=null,selected=null,projectId=null,page=1,onlyDifferent=false,query='',scopeId='';
 const active=job=>job&&['queued','running'].includes(job.status);

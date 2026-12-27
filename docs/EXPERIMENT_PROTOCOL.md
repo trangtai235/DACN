@@ -12,6 +12,10 @@ Nhóm cần phân biệt ba câu hỏi. Thêm ngữ cảnh có làm LLM gán đ�
 
 `Annotation` lưu lựa chọn của từng người, `GoldAnnotation` lưu nhãn phân xử và `ReferenceLabel` là nhãn dùng để chấm trong thực nghiệm. Ghi rõ loại nhãn sử dụng và mức độ độc lập của người gán.
 
+Khi dùng màn hình **Nhãn tham chiếu**, nhóm phân công ba người khác nhau. Hai người chấm chưa từng xem dự đoán hoặc nhãn cũ của các mẫu được chọn. Sau khi cả hai nộp đủ phiếu, người thứ ba xử lý các câu bất đồng và kiểm tra ngẫu nhiên 10% số câu đồng thuận, làm tròn lên. Hệ thống tính tỷ lệ đồng thuận và Cohen’s κ từ hai phiếu ban đầu.
+
+Ưu tiên người phân xử chưa xem kết quả. Nếu nhóm chọn quản lý đã xem gợi ý AI hoặc nhãn cũ, người đó phải xác nhận và ghi lý do cho từng quyết định. Màn hình kết quả và trang **Tổng quan** trong Excel ghi nhận nguy cơ thiên lệch ở nhãn cuối cùng. Khi trình bày, nhóm nên nêu rõ giới hạn này vì các chỉ số đánh giá mô hình được tính theo nhãn đã chốt.
+
 ## 2. So sánh hai lượt LLM
 
 Trước khi chạy, kiểm tra quyền sử dụng dữ liệu và hạn mức API. Cả hai lượt có thể phát sinh phí. Giữ nguyên danh sách ID bình luận, nội dung, thông tin nguồn, bộ nhãn, hướng dẫn, kết nối và phiên bản mô hình.

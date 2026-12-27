@@ -22,6 +22,11 @@ class ReferenceSet(models.Model):
     locked_at = models.DateTimeField(null=True)
     locked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name='+')
 
+    @property
+    def judge_prior_exposure(self):
+        # Sets created under the original rules always required an unexposed judge.
+        return self.origin.get('judge_prior_exposure') is True
+
 
 class ReferenceItem(models.Model):
     dataset = models.ForeignKey(ReferenceSet, related_name='items', on_delete=models.CASCADE)

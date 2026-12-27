@@ -15,6 +15,17 @@ AnnotaFlow hỗ trợ gán nhãn bình luận YouTube tiếng Việt. Người d
 
 **Sau khi tải từ GitHub**, bạn cần chuẩn bị riêng trọng số [PhoBERT và XLM-R](MODELS_VI.md) nếu muốn suy luận bằng các mô hình này. Có thể gán thủ công ngay khi ứng dụng đã chạy. Kho mã không kèm cơ sở dữ liệu đang sử dụng, khóa API, môi trường Python hoặc trọng số lớn.
 
+## Mời thành viên dùng máy khác trong buổi demo
+
+Trên Windows 64 bit, khởi tạo dự án bằng `RUN_NATIVE_WINDOWS.bat` trước. Mở `START_ONLINE.bat` và đăng nhập bằng tài khoản quản lý trong cửa sổ trình duyệt vừa mở. Phiên này dùng chung PostgreSQL với bản trên máy. Lần đầu chạy cần mạng để tải Waitress và cloudflared.
+
+1. Chọn đúng dự án, vào **Quản lý → Thành viên → Mời qua liên kết / email**.
+2. Nhập email và chọn vai trò. Chọn **Người gán nhãn** nếu thành viên chỉ cần duyệt bình luận.
+3. Để gửi trực tiếp từ Gmail, chạy `CONFIG_EMAIL.bat` trước khi bật phiên, nhập email người gửi và [mật khẩu ứng dụng Google](https://support.google.com/accounts/answer/185833?hl=vi). Mật khẩu được mã hóa theo tài khoản Windows. Nhập `XOA` trong bước cấu hình để gỡ. Khi đã cấu hình, bấm **Gửi lời mời** để hệ thống gửi thư. Nếu muốn tự chia sẻ, bỏ chọn gửi email rồi bấm **Chỉ tạo liên kết**. Hệ thống không tự gửi lại các lời mời cũ.
+4. Người nhận mở liên kết, đăng nhập hoặc tạo tài khoản bằng đúng email được mời. Mỗi lời mời chỉ dùng để tham gia một lần. Nếu gửi liên kết thủ công, hãy kiểm tra người nhận vì nhập đúng địa chỉ chưa chứng minh quyền sở hữu hộp thư.
+
+Giữ máy có mạng và cửa sổ lệnh mở. Nhấn **Ctrl+C** để dừng sau khi các tác vụ hoàn tất. [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) tạo địa chỉ mới mỗi lần khởi động, nên hãy gửi lời mời mới khi đổi phiên. Quyền thành viên và nhãn đã lưu vẫn còn. Không chia sẻ đường dẫn quản lý trên máy chủ, khóa API hoặc tài khoản demo.
+
 ## Thử quy trình với một nguồn dữ liệu
 
 | Bước | Thao tác | Kết quả cần kiểm tra |

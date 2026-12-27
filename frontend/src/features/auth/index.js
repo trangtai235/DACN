@@ -6,6 +6,10 @@ export function render(view='login'){
  document.body.classList.add('is-auth');
  document.documentElement.lang=state.language;
  document.querySelector('#app').innerHTML=authMarkup({view,lang:state.language,demo:DEMO});
+ if (!DEMO && (view === 'login' || view === 'register') && sessionStorage.getItem('annotaflow.invite')) {
+  const intro = document.querySelector('.auth-intro');
+  if (intro) intro.textContent = T('Bạn có lời mời vào dự án. Đăng nhập hoặc tạo tài khoản bằng đúng email được mời.', 'You have a project invitation. Sign in or register with the invited email.');
+ }
 }
 export async function submit(form){const v=Object.fromEntries(new FormData(form));
  if(DEMO)return;

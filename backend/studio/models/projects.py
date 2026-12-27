@@ -1,3 +1,4 @@
+import hashlib
 from django.db import models
 from django.conf import settings
 from core.models import Project
@@ -32,6 +33,14 @@ class ProjectLabel(models.Model):
         constraints=[models.UniqueConstraint(fields=['project','key'],name='studio_unique_project_label')]
         ordering=['order','id']
 class ProjectInvitation(models.Model):
+    @staticmethod
+    def digest(token):
+        # Temporary links are valid only on the host that issued them.
+        # Keep existing local and self-hosted links compatible.
+        if getattr(settings, 'ONLINE_MODE', False):
+            token = settings.SITE_URL + '/#invite=' + token
+        return hashlib.sha256(token.encode()).hexdigest()
+
     project=models.ForeignKey(Project,on_delete=models.CASCADE,related_name='invitations')
     email=models.EmailField()
     token_hash=models.CharField(max_length=64,unique=True)

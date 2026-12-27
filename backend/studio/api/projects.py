@@ -1,4 +1,5 @@
 from datetime import timedelta
+from smtplib import SMTPException
 from django.core.mail import send_mail
 from django.core.validators import validate_email
 from django.views.decorators.http import require_http_methods
@@ -111,7 +112,17 @@ def member_settings(request):
 @require_http_methods(['GET','POST'])
 def invite(request):
     p=request.GET if request.method=='GET' else data(request);project=project_for(request,p['project'],True)
-    if request.method=='GET':return JsonResponse({'invitations':[{'id':x.id,'email':x.email,'role':x.role,'expires_at':x.expires_at.isoformat(),'accepted':bool(x.accepted_at),'revoked':x.revoked} for x in ProjectInvitation.objects.filter(project=project).order_by('-id')[:100]]})
+    online = getattr(settings, 'ONLINE_MODE', False)
+    smtp = settings.EMAIL_BACKEND == 'django.core.mail.backends.smtp.EmailBackend' and bool(settings.EMAIL_HOST)
+    if request.method=='GET':
+        return JsonResponse({
+            'online': online, 'smtp': smtp, 'site_url': settings.SITE_URL,
+            'invitations': [
+                {'id': x.id, 'email': x.email, 'role': x.role, 'expires_at': x.expires_at.isoformat(),
+                 'accepted': bool(x.accepted_at), 'revoked': x.revoked}
+                for x in ProjectInvitation.objects.filter(project=project).order_by('-id')[:100]
+            ],
+        })
     if p.get('action')=='revoke':
         obj=get_object_or_404(ProjectInvitation,project=project,pk=p['id']);obj.revoked=True;obj.save();return JsonResponse({'ok':True})
     email=str(p.get('email','')).strip().lower()
@@ -120,18 +131,36 @@ def invite(request):
     role=p.get('role','annotator')
     if role not in ('manager','annotator'):raise ValueError('Vai trò không hợp lệ.')
     token=secrets.token_urlsafe(32)
-    obj=ProjectInvitation.objects.create(project=project,email=email,role=role,invited_by=request.user,expires_at=timezone.now()+timedelta(days=7),token_hash=hashlib.sha256(token.encode()).hexdigest())
+    obj=ProjectInvitation.objects.create(project=project,email=email,role=role,invited_by=request.user,expires_at=timezone.now()+timedelta(days=7),token_hash=ProjectInvitation.digest(token))
     url=settings.SITE_URL+'/#invite='+token
-    sent=False
+    sent = False
+    delivery = 'link'
     if p.get('send_email') is True:
-        send_mail('Lời mời dự án '+project.name,'Bạn được mời tham gia dự án AnnotaFlow. Đăng ký bằng đúng email này rồi mở '+url,settings.DEFAULT_FROM_EMAIL,[email]);sent=True
+        if smtp:
+            subject = 'Lời mời dự án ' + ' '.join(project.name.splitlines())
+            body = (f'Bạn được mời tham gia dự án {project.name} trên AnnotaFlow.\n\n'
+                    f'Mở liên kết sau, đăng nhập hoặc tạo tài khoản bằng email {email}.\n{url}\n\n'
+                    'Lời mời dành riêng cho bạn và có hạn 7 ngày. Không chuyển tiếp liên kết.')
+            if online:
+                body += ' Địa chỉ này chỉ hoạt động trong khi chủ máy đang mở phiên online. Nếu phiên đã đóng, hãy xin liên kết mới.'
+            try:
+                sent = send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [email]) == 1
+            except (SMTPException, OSError, ValueError):
+                # Return the usable link even if delivery fails. Never expose SMTP details.
+                sent = False
+            delivery = 'smtp' if sent else 'failed'
+        elif not online and settings.EMAIL_BACKEND == 'django.core.mail.backends.filebased.EmailBackend':
+            send_mail('Lời mời dự án ' + ' '.join(project.name.splitlines()), url, settings.DEFAULT_FROM_EMAIL, [email])
+            delivery = 'file'
+        else:
+            delivery = 'unavailable'
     audit(project,request.user,'invitation_created',invitation=obj.id)
-    return JsonResponse({'id':obj.id,'url':url,'email_sent':sent,'expires_at':obj.expires_at.isoformat(),'email_backend':settings.EMAIL_BACKEND.rsplit('.',1)[-1]})
+    return JsonResponse({'id':obj.id,'url':url,'email_sent':sent,'delivery':delivery,'expires_at':obj.expires_at.isoformat(),'email_backend':settings.EMAIL_BACKEND.rsplit('.',1)[-1]})
 
 @api
 @require_POST
 def accept_invite(request):
-    p=data(request);digest=hashlib.sha256(str(p.get('token','')).encode()).hexdigest()
+    p=data(request);digest=ProjectInvitation.digest(str(p.get('token','')))
     with transaction.atomic():
         obj=get_object_or_404(ProjectInvitation.objects.select_for_update(),token_hash=digest)
         if obj.revoked or obj.accepted_at or obj.expires_at<timezone.now():raise ValueError('Lời mời đã hết hạn, bị thu hồi hoặc đã sử dụng.')

@@ -5434,6 +5434,13 @@ body .main :is(h1,h2,h3){overflow-wrap:anywhere}
 /* === ground-truth.css === */
 .gt-page,.gt-report{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
 .gt-report:empty{display:none}
+.gt-shortage,.gt-caution{background:var(--af-subtle);color:var(--af-ink);border-left:4px solid var(--af-amber,#c37b10);border-radius:9px;padding:12px 16px;line-height:1.55}
+.gt-shortage{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:14px}
+.gt-shortage .btn{flex-shrink:0}
+.gt-candidates:not(:empty){display:grid;gap:6px;margin-top:12px;line-height:1.6}
+.gt-candidates b{font-weight:600}
+.gt-page form .gt-caution{margin-bottom:12px}
+.gt-page .gt-caution[hidden]{display:none}
 .gt-row.panel{padding:16px 20px}
 .gt-page .panel,.gt-page .panel-body,.gt-page .form-row{min-width:0;margin-bottom:0}
 .gt-row,.gt-picker,.gt-confirm,.gt-choices label{display:flex;align-items:center;gap:12px;flex-wrap:wrap}

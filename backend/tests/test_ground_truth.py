@@ -50,7 +50,7 @@ class ReferenceTests(TestCase):
         resp = self.change('assign',**self.roles)
         self.assertEqual(resp.status_code,200,resp.content)
 
-    def ballot(self,user,labels):
+    def ballot(self,user,labels,exposed=False):
         self.client.force_login(user)
         for label in labels:
             d = self.get().json()
@@ -58,7 +58,8 @@ class ReferenceTests(TestCase):
             self.assertNotIn('vote_a',d)
             self.assertNotIn('archived',d['item'])
             self.assertEqual(set(d['item']),{'id','code','text','context'})
-            result = self.change('vote',label=label,item=d['item']['id'],note='Lý do',independent=True)
+            result = self.change('vote',label=label,item=d['item']['id'],note='Lý do',
+                                 independent=not exposed,acknowledge_prior_exposure=exposed)
             self.assertEqual(result.status_code,200,result.content)
         self.assertNotIn('item',self.get().json())
 
@@ -103,6 +104,85 @@ class ReferenceTests(TestCase):
         self.assertEqual(self.post('/create',name='Large',source=self.source.pk,size=5).status_code,400)
         sample = self.post('/create',name='Small',source=self.source.pk,size=2).json()
         self.assertEqual(ReferenceSet.objects.get(pk=sample['id']).items.count(),2)
+
+    def test_prior_manager_as_judge_is_disclosed_and_not_a_reader(self):
+        AIExposure.objects.create(comment=self.comments[0],user=self.owner)
+        options = self.get().json()['eligibility']
+        self.assertCountEqual(options['readers'], [self.a.id, self.b.id])
+        self.assertCountEqual(options['judges'], [self.owner.id, self.a.id, self.b.id])
+        invalid = dict(self.roles, reader_a=self.owner.id, judge=self.a.id)
+        self.assertEqual(self.change('assign', **invalid).status_code, 400)
+        self.assign()
+        self.assertNotIn('item', self.get().json())
+        self.ballot(self.a, ['TOXIC','TOXIC','NON_TOXIC','NON_TOXIC'])
+        self.client.force_login(self.owner)
+        self.assertNotIn('item', self.get().json())
+        self.ballot(self.b, ['TOXIC','NON_TOXIC','TOXIC','NON_TOXIC'])
+        self.client.force_login(self.owner)
+        detail = self.get().json()
+        self.assertTrue(detail['judge_prior_exposure'])
+        self.assertEqual(detail['agreement']['same'], 2)
+        self.assertEqual(detail['progress']['remaining'], 3)
+        vote = {'item':detail['item']['id'], 'label':'NON_TOXIC'}
+        self.assertEqual(self.change('vote', **vote, note='Lý do', independent=True).status_code, 400)
+        self.assertEqual(self.change('vote', **vote, acknowledge_prior_exposure=True).status_code, 400)
+        self.ballot(self.owner, ['NON_TOXIC']*3, exposed=True)
+        self.assertEqual(self.change('lock').status_code, 200)
+        # Disclosure is retained even if the original exposure record is no longer available.
+        AIExposure.objects.filter(user=self.owner).delete()
+        run = self.run_with_predictions('A')
+        url = self.root+self.path+'/results'+self.query+f'&runs={run.pk}'
+        report = self.client.get(url).json()
+        self.assertTrue(report['judge_prior_exposure'])
+        self.assertEqual(report['agreement']['agreement'], 0.5)
+        book = load_workbook(io.BytesIO(self.client.get(url+'&format=xlsx').content))
+        info = dict(list(book['Tổng quan'].values)[1:])
+        self.assertIs(info['Người phân xử từng xem gợi ý AI hoặc nhãn cũ'], True)
+        self.assertIn('thiên lệch', info['Lưu ý khi diễn giải'])
+        new = self.change('version').json()
+        self.assertFalse(ReferenceSet.objects.get(pk=new['id']).judge_prior_exposure)
+        self.d.refresh_from_db()
+        self.assertTrue(self.d.judge_prior_exposure)
+
+    def test_judge_exception_requires_current_manager_access(self):
+        AIExposure.objects.create(comment=self.comments[0],user=self.a)
+        roles = dict(self.roles, judge=self.a.id, reader_a=self.owner.id)
+        self.assertNotIn(self.a.id, self.get().json()['eligibility']['judges'])
+        self.assertEqual(self.change('assign', **roles, judge_prior_exposure=True).status_code, 400)
+        member = Membership.objects.filter(project=self.project,user=self.a)
+        member.update(role='manager')
+        self.assertEqual(self.change('assign', **roles).status_code, 200)
+        self.ballot(self.owner, ['TOXIC']*4)
+        self.ballot(self.b, ['NON_TOXIC']*4)
+        self.client.force_login(self.a)
+        item = self.get().json()['item']['id']
+        member.update(role='annotator')
+        vote = dict(item=item,label='TOXIC',note='Lý do',acknowledge_prior_exposure=True)
+        self.assertEqual(self.change('vote', **vote).status_code, 403)
+
+    def test_exposure_after_assignment_cannot_be_waived(self):
+        self.assign()
+        self.assertFalse(self.get().json()['judge_prior_exposure'])
+        self.ballot(self.a, ['TOXIC']*4)
+        self.ballot(self.b, ['NON_TOXIC']*4)
+        self.client.force_login(self.owner)
+        AIExposure.objects.create(comment=self.comments[0],user=self.owner)
+        vote = dict(item=self.get().json()['item']['id'],label='TOXIC',note='Lý do')
+        self.assertEqual(self.change('vote', **vote, independent=True, acknowledge_prior_exposure=True).status_code, 400)
+
+    def test_inactive_or_busy_members_are_excluded(self):
+        self.b.is_active = False
+        self.b.save()
+        choices = self.get().json()['eligibility']
+        self.assertEqual(choices['inactive'], [self.b.id])
+        self.assertNotIn(self.b.id, choices['judges'])
+        self.assertEqual(self.change('assign', **self.roles).status_code, 400)
+        self.b.is_active = True
+        self.b.save()
+        other = self.post('/create',name='Other',source=self.source.pk).json()['id']
+        ReferenceSet.objects.filter(pk=other).update(status='active',reader_a=self.a)
+        self.assertEqual(self.get().json()['eligibility']['busy'], [self.a.id])
+        self.assertEqual(self.change('assign', **self.roles).status_code, 400)
 
     def test_assigned_reader_cannot_open_ai_or_accept_in_bulk(self):
         run = self.run_with_predictions('A')
@@ -149,6 +229,7 @@ class ReferenceTests(TestCase):
         a,b = self.run_with_predictions('A'),self.run_with_predictions('B')
         url = self.root+self.path+'/results'+self.query+f'&runs={a.pk},{b.pk}'
         r = self.client.get(url).json()
+        self.assertFalse(r['judge_prior_exposure'])
         self.assertEqual((r['common'],r['n'],r['ab']['n']),(3,4,4))
         self.assertEqual(r['scores']['Local']['missing'],1)
         self.assertEqual(sum(map(sum,r['scores']['A']['metrics']['confusion_matrix'])),3)

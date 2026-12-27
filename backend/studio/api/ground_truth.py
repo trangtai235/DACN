@@ -60,8 +60,12 @@ def detail(request, pk):
     if manage:
         result['roles'] = {role: getattr(d, role+'_id') for role in gt.ROLES}
         if d.status == 'draft':
-            members = list(project.memberships.values_list('user_id', flat=True))
-            result['seen'] = sorted(gt.prior_exposure(d, members))
+            members = list(project.memberships.select_related('user'))
+            options = gt.eligibility(d, members)
+            result['seen'] = options.pop('seen')
+            result['eligibility'] = options
+    if manage or role == 'judge':
+        result['judge_prior_exposure'] = d.judge_prior_exposure
     done = p['reader_a'] == p['reader_b'] == len(rows)
     # A reader cannot infer another person's vote from per-item status.
     result['progress'] = {k: p[k] for k in ('reader_a','reader_b')}

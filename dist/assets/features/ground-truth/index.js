@@ -1,8 +1,8 @@
-import {state,DEMO,T} from '../../core/state.js?v=5b7b5bd78bec';
-import {api,exportFile,projectQuery} from '../../core/api.js?v=5b7b5bd78bec';
-import {esc,btn,heading,panel,select,field,modal,closeModal,formEnd,toast,pct} from '../../core/ui.js?v=5b7b5bd78bec';
-import {repaint,refresh} from '../../core/events.js?v=5b7b5bd78bec';
-import {reportPanel,filterRows} from './results.js?v=5b7b5bd78bec';
+import {state,DEMO,T} from '../../core/state.js?v=3ed830cee01e';
+import {api,exportFile,projectQuery} from '../../core/api.js?v=3ed830cee01e';
+import {esc,btn,heading,panel,select,field,modal,closeModal,formEnd,toast,pct} from '../../core/ui.js?v=3ed830cee01e';
+import {repaint,refresh} from '../../core/events.js?v=3ed830cee01e';
+import {reportPanel,filterRows,judgeNotice} from './results.js?v=3ed830cee01e';
 
 const root='studio/ground-truth';
 let catalog,selected,project,user,detail,result,query='',confirmed=false;
@@ -61,19 +61,62 @@ function creation(archive){
    ${formEnd(T('Lưu bộ nháp','Save draft'))}</form>`);
 }
 function assign(d){
- const people=state.workspace.members.filter(m=>!d.seen.includes(m.id));
- const seen=d.seen.map(id=>esc(member(id))).join(', ');
- const options=[['',T('Chọn thành viên','Choose member')],...people.map(m=>[m.id,m.name+' · @'+m.username])];
+ const people=state.workspace.members;
+ // A server started before the update still requires three unexposed members.
+ const clean=people.filter(m=>!d.seen.includes(m.id)).map(m=>m.id);
+ const {readers,judges,busy,inactive}=d.eligibility||{readers:clean,judges:clean,busy:[],inactive:[]};
+ const judgeOnly=judges.filter(id=>!readers.includes(id));
+ const blocked=d.seen.filter(id=>!judges.includes(id)&&!busy.includes(id)&&!inactive.includes(id));
+ const missing=Math.max(0,2-readers.length,3-judges.length);
+ const names=ids=>ids.map(id=>esc(member(id))).join(', ');
+ const reason=(ids,label)=>ids.length?`<div><b>${label}</b> · ${names(ids)}</div>`:'';
+ const shortage=readers.length<2
+  ? T(`Cần thêm ${2-readers.length} người chưa xem gợi ý hoặc nhãn cũ để chấm độc lập.`,`You need ${2-readers.length} more readers without prior exposure.`)
+  : T('Hai người đã đủ để chấm. Cần thêm một người khác để phân xử.','Both reader slots can be filled. A separate adjudicator is still needed.');
+ const more=missing?`<div class="gt-shortage">
+   <div><strong>${T(`Còn thiếu ${missing} người`,`Still need ${missing} more`)}</strong>
+   <div>${shortage}</div></div>
+   <a class="btn" href="#members">${T('Quản lý thành viên','Manage members')}</a>
+  </div>`:'';
+ const rolesList=`<div class="gt-candidates">
+   ${missing?reason(readers,T('Có thể chấm độc lập','Eligible readers')):''}
+   ${reason(judgeOnly,T('Chỉ được phân xử vì đã xem gợi ý hoặc nhãn cũ','Adjudication only due to prior exposure'))}
+   ${reason(blocked,T('Đã xem kết quả và không có quyền quản lý','Prior exposure without manager access'))}
+   ${reason(busy,T('Đang chấm ở phiên khác','Busy in another review'))}
+   ${reason(inactive,T('Tài khoản ngừng hoạt động','Inactive accounts'))}
+  </div>`;
+ const choices=ids=>[['',T('Chọn thành viên','Choose member')],...people
+   .filter(m=>ids.includes(m.id))
+   .map(m=>[m.id,m.name+' · @'+m.username+(judgeOnly.includes(m.id)?T(' · Đã xem trước',' · Prior exposure'):'')])];
+ // When only two readers qualify, reserve both for those roles.
+ const judgePool=readers.length===2?judgeOnly:judges;
+ const fields=Object.entries(roles()).map(([id,title])=>
+   select(id,title,choices(id==='judge'?judgePool:readers),'','required')).join('');
  return panel(T('Phân công ba người khác nhau','Assign three different people'),
-  `<p>${T('Hai người chấm cùng các câu theo một hướng dẫn. Người thứ ba xử lý bất đồng và kiểm tra ngẫu nhiên 10% số câu đồng thuận, làm tròn lên. Ba tài khoản tạm ẩn gợi ý AI trong dự án đến khi khóa hoặc hủy bộ.','Two readers use the same guidelines. A third person resolves conflicts and checks 10% of agreements, rounded up. AI suggestions are hidden until the set is locked or cancelled.')}</p>
-   ${seen?`<p class="info-banner">${T('Đã xem gợi ý hoặc nhãn trước đó','Prior exposure')} · ${seen}</p>`:''}
-   ${people.length<3?`<p class="info-banner">${T('Số thành viên có thể phân công','Eligible members')} · ${people.length}/3. <a href="#members">${T('Quản lý thành viên','Manage members')}</a></p>`:
-     `<form data-submit="ground-truth:assign"><div class="gt-grid">${Object.entries(roles()).map(([id,title])=>select(id,title,options,'','required')).join('')}</div>
-      ${footer(T('Bắt đầu chấm độc lập','Begin independent review'))}</form>`}`);
+  `<p>${T('Hai người chấm độc lập, chưa xem gợi ý AI hoặc nhãn cũ. Người thứ ba phân xử các câu bất đồng và kiểm tra ngẫu nhiên 10% số câu đồng thuận, làm tròn lên.','Two readers must have no prior exposure. A third person resolves disagreements and checks 10% of agreements, rounded up.')}</p>
+   ${more}${rolesList}
+   ${missing?'':`<form data-submit="ground-truth:assign">
+    <div class="gt-grid">${fields}</div>
+    <div class="gt-caution" data-judge-warning hidden role="status">${T('Quản lý này đã xem gợi ý AI hoặc nhãn cũ. Báo cáo sẽ ghi nhận nguy cơ thiên lệch khi phân xử.','This manager has seen predictions or prior labels. The report will flag possible adjudication bias.')}</div>
+    <small>${T('Gợi ý AI của dự án sẽ ẩn với cả ba người đến khi khóa hoặc hủy bộ.','All three participants lose access to project AI suggestions until the set is locked or cancelled.')}</small>
+    ${footer(T('Bắt đầu chấm độc lập','Begin independent review'))}</form>`}`);
+}
+function updateAssignments(form){
+ const fields=Array.from(form.querySelectorAll('select'));
+ for(const field of fields){
+  for(const option of field.options){
+   option.disabled=Boolean(option.value)&&fields.some(other=>other!==field&&other.value===option.value);
+  }
+ }
+ form.querySelector('[data-judge-warning]').hidden=!detail.seen.includes(Number(form.elements.judge.value));
 }
 function task(d){
  const item=d.item,judge=d.role==='judge';
  if(!item)return '';
+ const exposed=judge&&d.judge_prior_exposure;
+ const declaration=exposed
+  ? T('Tôi đã xem gợi ý AI hoặc nhãn cũ. Tôi sẽ phân xử theo hướng dẫn và ghi rõ lý do.','I have seen predictions or previous labels. I will apply the guidelines and explain each decision.')
+  : T('Tôi chưa xem dự đoán hoặc nhãn cũ của các câu trong bộ này.','I have not seen predictions or prior labels for these items.');
  return panel(roles()[d.role]+' · #'+item.code,`<form data-submit="ground-truth:vote">
   <input type="hidden" name="item" value="${item.id}">
   <details><summary>${T('Hướng dẫn và định nghĩa nhãn','Label guidelines')}</summary><p>${esc(d.guidelines)}</p>
@@ -84,7 +127,7 @@ function task(d){
    ${d.labels.map(l=>`<label><input type="radio" name="label" value="${esc(l.key)}" required> ${esc(l.name)}</label>`).join('')}</fieldset>
   <div class="form-row"><label for="gt-note">${judge?T('Căn cứ quyết định (bắt buộc)','Reason (required)'):T('Ghi chú khi phân vân','Optional note')}</label>
    <textarea id="gt-note" name="note" maxlength="2000" rows="2" ${judge?'required':''}></textarea></div>
-  <label class="gt-confirm"><input type="checkbox" name="independent" required ${confirmed?'checked':''}> ${T('Tôi chưa xem dự đoán hoặc nhãn cũ của các câu trong bộ này.','I have not seen predictions or prior labels for these items.')}</label>
+  <label class="gt-confirm"><input type="checkbox" name="${exposed?'acknowledge_prior_exposure':'independent'}" required ${confirmed?'checked':''}> ${declaration}</label>
   ${footer(T('Nộp và chuyển câu · không sửa lại','Submit and continue · final'))}</form>`);
 }
 function progress(d){
@@ -131,7 +174,8 @@ export function render(){
  return header+`<div class="gt-page">${picker}
   ${d.status==='cancelled'?'':steps(d)}
   <div class="gt-row"><b>${esc(d.source)} · ${d.total} ${T('bình luận','comments')}</b>${cancel}${version}</div>
-  ${d.retrospective?`<small>${T('Đánh giá hồi cứu · dự đoán đã có trước khi chấm. Chỉ phân công người chưa xem kết quả.','Retrospective study. Assign people who have not seen the results.')}</small>`:''}
+  ${d.retrospective?`<small>${T('Đánh giá hồi cứu · dự đoán đã có trước khi chấm. Cả hai người chấm phải chưa xem kết quả.','Retrospective study. Both readers must have no prior exposure.')}</small>`:''}
+  ${d.judge_prior_exposure&&!result?judgeNotice():''}
   ${d.status==='draft'?assign(d):d.status==='cancelled'?T('Đã hủy bộ này.','Cancelled.'):task(d)+progress(d)}
   ${d.status==='locked'?measure(d):''}<div class="gt-report">${result?reportPanel(result,d.labels):''}</div></div>`;
 }
@@ -149,7 +193,10 @@ export async function action(name,el){
  modal(title,`<form data-submit="ground-truth:${name}"><p>${body}</p>${formEnd(title)}</form>`);
 }
 export async function change(e){
- if(e.target.closest('[data-submit="ground-truth:compare"]')){
+ const assignment=e.target.closest('[data-submit="ground-truth:assign"]');
+ if(assignment){
+  updateAssignments(assignment);
+ }else if(e.target.closest('[data-submit="ground-truth:compare"]')){
   result=null;
   document.querySelector('.gt-report')?.replaceChildren();
  }else if(e.target.name==='gt-set'){
@@ -170,7 +217,11 @@ export async function submit(name,form){
   values.set('project',project);
   response=await api(root+'/create',values);
  }else{
-  const payload={...Object.fromEntries(values),action:name,project,independent:values.has('independent')};
+  const payload={...Object.fromEntries(values),action:name,project};
+  if(name==='vote'){
+   payload.independent=values.has('independent');
+   payload.acknowledge_prior_exposure=values.has('acknowledge_prior_exposure');
+  }
   response=await api(path()+'/change',payload);
  }
  selected=response.id;confirmed=name==='vote';

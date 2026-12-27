@@ -1,4 +1,4 @@
-import {esc,T,panel,btn,pct,select} from '../../core/ui.js?v=5b7b5bd78bec';
+import {esc,T,panel,btn,pct,select} from '../../core/ui.js?v=3ed830cee01e';
 
 const title=key=>key==='Local'?key:'LLM '+key;
 const label=(labels,key)=>labels.find(l=>l.key===key)?.name||key||'—';
@@ -86,6 +86,12 @@ export function filterRows(r,labels,filter){
   box.scrollIntoView({block:'start'});
  }
 }
+export function judgeNotice(){
+ return `<div class="gt-caution" data-judge-notice>${T(
+  'Hai người chấm độc lập. Người phân xử đã xem gợi ý AI hoặc nhãn cũ trước khi được phân công. Điều này có thể ảnh hưởng đến nhãn cuối cùng. Độ đồng thuận chỉ tính trên hai phiếu ban đầu.',
+  'The two readers rated independently. The adjudicator previously saw predictions or labels, which may bias the final labels. Agreement uses only the two original votes.'
+ )}</div>`;
+}
 export function reportPanel(r,labels){
  const choices=[['all',T('Tất cả bình luận','All items')],['wrong',T('Có dự đoán sai','Any incorrect')],['missing',T('Thiếu dự đoán','Missing predictions')]];
  if(r.scores.Local&&(r.scores.A||r.scores.B)){
@@ -96,6 +102,7 @@ export function reportPanel(r,labels){
  if(r.ab)choices.push(...Object.entries(outcomes()).map(([k,v])=>['ab:'+k,v]));
  return `<div id="gt-results" class="gt-row"><h2>${T('Kết quả đánh giá','Evaluation results')}</h2>
   ${btn(T('Xuất Excel · 7 trang','Excel · 7 sheets'),'ground-truth:export','primary','download')}</div>
+  ${r.judge_prior_exposure?judgeNotice():''}
   ${modelScores(r,labels)}${compare(r.ab)}
   ${panel(T('Đối chiếu từng câu','Inspect comments'),select('gt-filter',T('Lọc kết quả','Filter'),choices,'all')+`<div id="gt-rows">${detailRows(r,labels,'all')}</div>`)}`;
 }

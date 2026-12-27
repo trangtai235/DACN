@@ -22,6 +22,10 @@ def sign_in(request):
     try:p=data(request)
     except ValueError as e:return JsonResponse({'error':str(e)},status=400)
     user=authenticate(request,username=p.get('username',''),password=p.get('password',''))
+    invite = getattr(request, 'online_invite', None)
+    if user and invite and (user.email.lower() != invite.email.lower() or
+                            (invite.accepted_at and user.pk != invite.accepted_by_id)):
+        return JsonResponse({'error':'Hãy đăng nhập bằng tài khoản có email nhận lời mời.'},status=403)
     if not user:return JsonResponse({'error':'Tên đăng nhập hoặc mật khẩu chưa đúng.'},status=401)
     login(request,user)
     request.session.set_expiry(14*24*60*60 if p.get('remember') in (True,'on','true','1') else 0)
@@ -32,6 +36,13 @@ def sign_in(request):
 def sign_up(request):
     try:
         p=data(request)
+        if getattr(settings, 'ONLINE_MODE', False):
+            invite = getattr(request, 'online_invite', None)
+            email = str(p.get('email', '')).strip()
+            if not invite or invite.accepted_at or invite.email.lower() != email.lower():
+                return JsonResponse({'error':'Mở liên kết mời rồi đăng ký bằng đúng email được mời.'},status=403)
+            if User.objects.filter(email__iexact=email).exists():
+                return JsonResponse({'error':'Email này đã có tài khoản. Hãy đăng nhập để nhận lời mời.'},status=400)
         form=RegistrationForm({'username':str(p.get('username','')).strip(),'first_name':str(p.get('first_name','')).strip(),
                                'email':str(p.get('email','')).strip(),'password1':p.get('password',''),'password2':p.get('password_confirm','')})
         if not form.is_valid():

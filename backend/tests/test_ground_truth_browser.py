@@ -10,7 +10,7 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client, override_settings
 
 from core.models import Comment, Job, Membership, Prediction, Project, Source
-from studio.models import AutoLabelRun, PredictionPair, ReferenceSet
+from studio.models import AIExposure, AutoLabelRun, PredictionPair, ReferenceSet
 from studio.services.adaptation import current_schema, text_hash
 from studio.services.projects import ensure
 
@@ -20,6 +20,18 @@ from studio.services.projects import ensure
                    SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
 class GroundTruthBrowserTests(StaticLiveServerTestCase):
     def test_blind_review_and_export(self):
+        self.review('blind')
+
+    def test_exposed_manager_judges(self):
+        self.review('exposed')
+
+    def test_two_people_cannot_fill_three_roles(self):
+        self.review('shortage')
+
+    def test_two_unexposed_readers_still_need_a_judge(self):
+        self.review('two-readers')
+
+    def review(self, mode):
         owner, a, b = [User.objects.create_user(username=u) for u in ('Manager','Reader1','Reader2')]
         project = Project.objects.create(owner=owner, name='Dự án YouTube')
         ensure(project)
@@ -39,9 +51,16 @@ class GroundTruthBrowserTests(StaticLiveServerTestCase):
             api=Prediction.objects.create(comment=c,provider='api',model_version='API fixture',label='NON_TOXIC')
             PredictionPair.objects.create(run=run,comment=c,text=c.text,context=c.context,text_hash=text_hash(c.text,c.context),
                 local_prediction=local,api_prediction=api,branches={'local':{'state':'complete'},'api':{'state':'complete'}})
-        fixture = {'sessions':sessions,'source':source.pk}
+        if mode in ('exposed', 'shortage'):
+            AIExposure.objects.create(comment=c,user=owner)
+        shortage = mode in ('shortage', 'two-readers')
+        if shortage:
+            Membership.objects.filter(user=b,project=project).delete()
+        fixture = {'sessions':sessions,'source':source.pk,'mode':mode}
         result=subprocess.run(['node',str(settings.ROOT_DIR/'scripts/browser_ground_truth.mjs'),self.live_server_url],
             env={**os.environ,'GT_FIXTURE':json.dumps(fixture)},capture_output=True,encoding='utf-8',timeout=110)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-        self.assertEqual(ReferenceSet.objects.get().status,'locked')
+        dataset = ReferenceSet.objects.get()
+        self.assertEqual(dataset.status,'draft' if shortage else 'locked')
+        self.assertEqual(dataset.judge_prior_exposure, mode == 'exposed')
         self.assertEqual(Prediction.objects.count(),4)

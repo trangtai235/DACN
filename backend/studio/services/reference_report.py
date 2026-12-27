@@ -124,6 +124,7 @@ def report(dataset, run_ids):
                 'predictions': {key: col[r.original_id]['label'] if r.original_id in col else None
                                 for key, col in columns.items()}} for r in rows]
     return {'name': dataset.name, 'version': dataset.version, 'origin': dataset.origin,
+            'judge_prior_exposure': dataset.judge_prior_exposure,
             'keys': keys, 'n': len(rows), 'common': len(common), 'scores': scores,
             'locked_at': dataset.locked_at.isoformat(), 'locked_by': dataset.locked_by_id,
             'schema': dataset.schema.sha256,
@@ -153,6 +154,10 @@ def workbook(result):
         ['Mã người khóa',result['locked_by']], ['Dự đoán có trước khi chấm',
          bool(result['origin'].get('previous_predictions') or result['origin']['kind']=='archive')],
         ['Loại',result['origin']['kind']], ['Tổng số', result['n']], ['Mẫu chung',result['common']],
+        ['Người chấm độc lập', 2],
+        ['Người phân xử từng xem gợi ý AI hoặc nhãn cũ', result['judge_prior_exposure']],
+        ['Lưu ý khi diễn giải', 'Phân xử có nguy cơ thiên lệch do đã xem kết quả trước.'
+         if result['judge_prior_exposure'] else 'Không ghi nhận việc xem trước khi phân công.'],
         ['Quy ước','Tỷ lệ từ 0 đến 1. Ô trống là thiếu kết quả hoặc không xác định.'],
         ['Lưu ý','Chỉ so sánh dự đoán khớp ID, nội dung và nhãn tham chiếu.']])
     sheet('Ground Truth', ['ID','Người 1','Nhãn 1','Ghi chú 1','Người 2','Nhãn 2','Ghi chú 2',

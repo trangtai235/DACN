@@ -1,11 +1,15 @@
-import {authMarkup} from './view.js?v=5b7b5bd78bec';
-import {state,DEMO,T} from '../../core/state.js?v=5b7b5bd78bec';
-import {api} from '../../core/api.js?v=5b7b5bd78bec';
-import {toast} from '../../core/ui.js?v=5b7b5bd78bec';
+import {authMarkup} from './view.js?v=3ed830cee01e';
+import {state,DEMO,T} from '../../core/state.js?v=3ed830cee01e';
+import {api} from '../../core/api.js?v=3ed830cee01e';
+import {toast} from '../../core/ui.js?v=3ed830cee01e';
 export function render(view='login'){
  document.body.classList.add('is-auth');
  document.documentElement.lang=state.language;
  document.querySelector('#app').innerHTML=authMarkup({view,lang:state.language,demo:DEMO});
+ if (!DEMO && (view === 'login' || view === 'register') && sessionStorage.getItem('annotaflow.invite')) {
+  const intro = document.querySelector('.auth-intro');
+  if (intro) intro.textContent = T('Bạn có lời mời vào dự án. Đăng nhập hoặc tạo tài khoản bằng đúng email được mời.', 'You have a project invitation. Sign in or register with the invited email.');
+ }
 }
 export async function submit(form){const v=Object.fromEntries(new FormData(form));
  if(DEMO)return;
